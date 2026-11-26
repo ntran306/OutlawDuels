@@ -49,6 +49,15 @@ struct PracticeBriefingView: View {
                 }
                 .padding(.top, Theme.s6)
 
+                if UserDefaults.standard.integer(forKey: "practiceBest") > 0 {
+                    Text("BEST \(UserDefaults.standard.integer(forKey: "practiceBest"))")
+                        .font(Theme.caption)
+                        .tracking(13 * 0.20)
+                        .foregroundStyle(Theme.cream)
+                        .padding(.top, Theme.s4)
+                        .reveal(model, 5)
+                }
+
                 Spacer(minLength: Theme.s4)
 
                 Toggle(isOn: $model.practiceCount) {

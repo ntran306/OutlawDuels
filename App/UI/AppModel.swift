@@ -16,6 +16,10 @@ final class AppModel: ObservableObject {
     let vitals: PlayerVitals
     /// Hand-tracker recordings for offline tuning (PLAN.md §1B.6).
     let recorder: RecorderModel
+    /// The live AR view, for rays and entities.
+    let arHolder = ARViewHolder()
+    /// The Practice Range round (PLAN.md §13.1).
+    let range: PracticeRangeMode
 
     // What is on screen.
     @Published private(set) var screen: Screen = .launch
@@ -89,6 +93,7 @@ final class AppModel: ObservableObject {
         gun = FingerGunModel(audio: audioPlayer, haptics: hapticsPlayer, tuning: { devClient.tuning })
         vitals = PlayerVitals(audio: audioPlayer, haptics: hapticsPlayer, tuning: { devClient.tuning })
         recorder = RecorderModel(pipeline: gun.pipeline, dev: devClient, audio: audioPlayer, tuning: { devClient.tuning })
+        range = PracticeRangeMode(holder: arHolder, audio: audioPlayer, tuning: { devClient.tuning })
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
         practiceCount = useCount
         _ = flow.handle(.setUseCount(useCount))
@@ -98,6 +103,9 @@ final class AppModel: ObservableObject {
             fonts[name] = UIFont(name: name, size: 12) == nil ? 0 : 1
         }
         Log.event("fonts_loaded", fonts)
+
+        range.onRoundOver = { [weak self] in self?.send(.roundEnded) }
+        gun.onShotFired = { [weak self] aim in self?.range.handleShot(aim: aim) }
 
         gun.pipeline.setBarcodeHandler { [weak self] payloads in
             Task { @MainActor in self?.handleScanned(payloads) }
@@ -149,6 +157,28 @@ final class AppModel: ObservableObject {
             audio.play(.uiTap)
         default:
             break
+        }
+    }
+
+    // MARK: Practice Range round (PLAN.md §13.1)
+
+    /// | From | To | Range |
+    /// |---|---|---|
+    /// | any but pause | countdown | place new targets; clock waits for DRAW |
+    /// | countdown | match | start the clock |
+    /// | pause | match | resume the clock |
+    /// | briefing or results | match | place new targets; the first shot starts the clock |
+    /// | match | pause | pause the clock |
+    /// | any | menu | remove the targets |
+    private func updateRange(from: Screen, to: Screen) {
+        switch (from, to) {
+        case (_, .countdown): range.beginRound()
+        case (.countdown, .match): range.startClock()
+        case (.pause, .match): range.resume()
+        case (_, .match): range.beginRound()
+        case (.match, .pause): range.pause()
+        case (_, .menu): range.endRound()
+        default: break
         }
     }
 
@@ -306,6 +336,7 @@ final class AppModel: ObservableObject {
         previousScreen = screen
         screen = to
         gun.weaponsLive = (to == .match)
+        updateRange(from: previousScreen, to: to)
         gun.pipeline.setMode(to == .join ? .scan : .play)
     }
 

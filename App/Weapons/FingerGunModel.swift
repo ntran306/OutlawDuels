@@ -27,6 +27,9 @@ final class FingerGunModel: ObservableObject {
     /// Tracker results per second, measured over the last second.
     @Published private(set) var handRateHz = 0.0
 
+    /// Called with the aimed point (viewport units) of every shot that leaves.
+    var onShotFired: ((Vec2) -> Void)?
+
     /// Shots count only while this is true (the match screen; not the countdown or pause).
     var weaponsLive = false
 
@@ -149,6 +152,7 @@ final class FingerGunModel: ObservableObject {
             shotCount += 1
             audio.play(.shot)
             haptics.shot()
+            onShotFired?(point)
             var fields: [String: Double] = ["x": Double(point.x), "y": Double(point.y), "rounds": Double(remaining)]
             if let m = snapshot.measures {
                 fields["trigger"] = Double(m.trigger)

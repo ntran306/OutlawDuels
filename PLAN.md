@@ -1520,6 +1520,19 @@ come from the hosting phone and are forgeable; boards are for friends, not a ran
 | Scoring | Distance from centre as a fraction of radius: <= 0.28 -> 10, <= 0.60 -> 5, <= 1.00 -> 2 | (P) `SCORE_RINGS` |
 | Bow round | 10 arrows or 90 s | (P) `ROUND_ARROWS`, `ROUND_SECONDS` |
 
+**As built 2026-11-26** (`Core/Sources/Core/Range/PracticeRange.swift`, `App/Modes/PracticeRangeMode.swift`, not run on a device (U)):
+
+| Item | Rule |
+|---|---|
+| Floor | No plane detection runs (§1B.5), so the floor is taken `rangeEyeHeightM` 1.4 m (T) below the phone at round start; target centres are 1.2–1.8 m above it |
+| Placement | One target per distance (3 / 5 / 8 m), bearing uniform within +/- 40° of the way the camera faced at round start, live targets >= 12° apart (T), a respawn >= 12° from where its slot last stood; seeded `SplitMix64` so a round replays in a test |
+| Hit test | Ray-disc: the plane of the disc, facing the player, radius 0.25 m; distance from the centre over the radius scores the rings. `MIN_RANGE_M` 1.0 and `MAX_RANGE_M` 30 apply. Discs are not hidden by real surfaces (§1B.3) |
+| Shot ray | `ARView.ray(through:)` at the shot's lookback screen point with the **current** camera pose. Interim: §1B.2 asks for the lookback sample's own camera pose, which comes with the room-space aim filter (U: error from phone motion in <= 250 ms) |
+| Clock | With a count, targets appear when the count starts and the clock starts at DRAW; without one they appear at the dusk and the first shot starts the clock and counts. Pause stops the clock; shots while paused are ignored |
+| End | At 60 s the targets are removed and the results screen shows score, shots, hits and accuracy; the best score is kept in `UserDefaults` key `practiceBest` (a stand-in for `LocalLeaderboardService`) and shown on the briefing |
+| Sounds | `hit`, `bull` on the centre ring, `ricochet` on a miss with nothing hit |
+| Not yet | Calibration (§7.5), `AimMode` and `SmootherKind` switches, surface impacts from ARKit raycasts, the telemetry toggle (the recorder covers it) |
+
 The range also hosts the calibration routines (§7.5, bow equivalent in M5), the `AimMode`
 switch, the `SmootherKind` switch (Kalman or the One Euro baseline, §5.1) with a readout of
 rest jitter and sweep lag for each, and a telemetry toggle that writes every `HandPoseSample`, trigger reading and shot
@@ -1652,6 +1665,7 @@ and player detection) was built before the recorder.
 | GUI pass 1 (`docs/GUI.md` §10) | Built; compiles in CI; not run on a device |
 | Hand and player detection, first version | Built on Apple Vision; compiles in CI; not run on a device. `KalmanCv1D`/`KalmanCv2D`, `GunGesture`, `GunTrigger`, `Magazine` and the §1B.7 step 1 anchor rule are in `Core` with tests. Aim is filtered in viewport space, not yet the room space of §1B.2. |
 | Combat effects (`docs/GUI.md` §5.1) | Built 2026-11-26 in screen space: muzzle flash and smoke at the fingertip, impact puff, recoil, hit-taken pulse and low-health vignette, haptics, `Health` with the §1A.3 resistance in `Core`; a HIT ME debug button stands in for incoming fire. Not run on a device |
+| `ShotResolver`, `HitMath`, Practice Range round | Built 2026-11-26: §1B.3 resolver with the six Phase 1 test cases, the §13.1 round (rings, 0.8 s respawn, 60 s, pause, first-shot start) in `Core` with tests; targets as RealityKit discs, results screen, best score. Not run on a device |
 | 0e recorder | Built 2026-11-26 (row "Recorder as built" of §1B.6), with `odreplay` on the laptop; not run on a device |
 | QR join, without networking | Built 2026-11-26: `JoinCode` in `Core` with tests; host lobby shows its QR (CoreImage); `join` screen scans with Vision at 5 Hz; `tools/join_qr.py` makes a test code on the laptop. Not run on a device |
 | 0f, 0g | Not started |

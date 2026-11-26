@@ -9,6 +9,7 @@ struct MatchView: View {
     @ObservedObject var gun: FingerGunModel
     @ObservedObject var vitals: PlayerVitals
     @ObservedObject var recorder: RecorderModel
+    @ObservedObject var range: PracticeRangeMode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var drawOpacity = 0.0
@@ -19,6 +20,7 @@ struct MatchView: View {
     @State private var hudShake: CGFloat = 0
     @State private var pipShake: CGFloat = 0
     @State private var hpPop: CGFloat = 1
+    @State private var hits: [HitFx] = []
 
     private let colorIndex = 0
     /// Until multiplayer assigns colours, everyone seen is drawn in colour 1 (orange).
@@ -63,6 +65,16 @@ struct MatchView: View {
                 .modifier(ShakeEffect(amplitude: reduceMotion ? 0 : 4, cycles: 3, progress: hudShake))
                 .padding(.leading, 12)
                 .padding(.top, 12)
+        }
+        .overlay(alignment: .top) {
+            if range.active {
+                Text(range.waiting ? "\(Int(model.dev.tuning.rangeRoundS)) S   SCORE \(range.score)" : "\(range.secondsLeft) S   SCORE \(range.score)")
+                    .font(Theme.hudNumber)
+                    .foregroundStyle(range.secondsLeft <= 10 && !range.waiting ? Theme.sun : Theme.hudWhite)
+                    .hudShadow()
+                    .padding(.top, 18)
+                    .accessibilityLabel("\(range.secondsLeft) seconds left, score \(range.score)")
+            }
         }
         .overlay(alignment: .topTrailing) {
             Button {
@@ -110,6 +122,15 @@ struct MatchView: View {
         }
         .onChange(of: gun.shotCount) { _, count in
             addShot(count)
+        }
+        .onChange(of: range.hitCount) { _, count in
+            let fx = HitFx(id: count, point: gun.lastShotAim, points: range.lastHitPoints, bull: range.lastHitWasBull)
+            hits.append(fx)
+            if hits.count > maxShotEffects { hits.removeFirst(hits.count - maxShotEffects) }
+            Task {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                hits.removeAll { $0.id == fx.id }
+            }
         }
         .onChange(of: gun.dryCount) { _, _ in
             withAnimation(.linear(duration: 0.16)) { pipShake += 1 }
@@ -232,6 +253,15 @@ struct MatchView: View {
                         .position(point(fx.muzzle, w, h))
                     MuzzleFlash(spinDeg: fx.spinDeg)
                         .position(point(fx.muzzle, w, h))
+                }
+
+                // Target hits: marker at the shot and the points it scored.
+                ForEach(hits) { fx in
+                    HitMarker(bull: fx.bull)
+                        .position(point(fx.point, w, h))
+                    PointsFloat(points: fx.points, bull: fx.bull)
+                        .position(point(fx.point, w, h))
+                        .offset(y: -30)
                 }
 
                 // Reticle at the smoothed fingertip; the sun ring closes as the thumb drops.

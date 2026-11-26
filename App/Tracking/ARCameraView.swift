@@ -12,11 +12,14 @@ struct ARCameraView: UIViewRepresentable {
     var onFirstFrame: () -> Void = {}
     /// Receives every camera frame for hand and body detection.
     var pipeline: VisionPipeline?
+    /// Receives the view so modes can cast rays and place entities.
+    var holder: ARViewHolder?
 
     @MainActor
     final class Coordinator: NSObject {
         var onThreeFingerTap: () -> Void
         var onFirstFrame: () -> Void
+        var holder: ARViewHolder?
         private var pollTask: Task<Void, Never>?
 
         init(onThreeFingerTap: @escaping () -> Void, onFirstFrame: @escaping () -> Void) {
@@ -50,7 +53,9 @@ struct ARCameraView: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onThreeFingerTap: onThreeFingerTap, onFirstFrame: onFirstFrame)
+        let coordinator = Coordinator(onThreeFingerTap: onThreeFingerTap, onFirstFrame: onFirstFrame)
+        coordinator.holder = holder
+        return coordinator
     }
 
     func makeUIView(context: Context) -> ARView {
@@ -86,6 +91,7 @@ struct ARCameraView: UIViewRepresentable {
         tap.numberOfTouchesRequired = 3
         view.addGestureRecognizer(tap)
         context.coordinator.watchForFirstFrame(view)
+        holder?.view = view
         return view
     }
 
@@ -96,6 +102,7 @@ struct ARCameraView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: ARView, coordinator: Coordinator) {
         coordinator.stop()
+        if coordinator.holder?.view === uiView { coordinator.holder?.view = nil }
         uiView.session.pause()
     }
 }

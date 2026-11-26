@@ -15,7 +15,8 @@ struct RootView: View {
                     ARCameraView(
                         onThreeFingerTap: { model.showLog.toggle() },
                         onFirstFrame: { model.cameraFrameArrived() },
-                        pipeline: model.gun.pipeline)
+                        pipeline: model.gun.pipeline,
+                        holder: model.arHolder)
                         .onAppear {
                             model.gun.pipeline.setViewAspect(Float(geo.size.width / max(1, geo.size.height)))
                         }
@@ -53,11 +54,13 @@ struct RootView: View {
         case .settings: SettingsScreen(model: model, dev: model.dev)
         case .practiceBriefing: PracticeBriefingView(model: model)
         case .countdown: CountdownView(model: model)
-        case .match: MatchView(model: model, gun: model.gun, vitals: model.vitals, recorder: model.recorder)
+        case .match:
+            MatchView(model: model, gun: model.gun, vitals: model.vitals, recorder: model.recorder, range: model.range)
         case .pause: PauseView(model: model)
         case .lobby: LobbyView(model: model)
         case .join: JoinScanView(model: model)
-        case .results, .sync, .dead: EmptyView()   // pass 2 and Phase 3
+        case .results: ResultsView(model: model, range: model.range)
+        case .sync, .dead: EmptyView()   // Phase 3
         }
     }
 }

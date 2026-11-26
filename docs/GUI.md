@@ -147,6 +147,16 @@ HUD micro-animations (each one view, opacity/scale/offset only):
 | Hit taken | HP number scales 1.25 -> 1.0 | 180 ms ease-out | None |
 | Hit marker | `PLAN.md` §1B.3 (0.12 s) | — | Unchanged |
 
+### 5.2 Practice Range targets and round HUD (added 2026-11-26)
+
+| Item | Drawing |
+|---|---|
+| Target | RealityKit, unlit, no textures: flat discs facing the player, from the edge in: `night` rim to 1.06 of the radius, `cream` to 1.0, `sun` to 0.60, `ember` bull to 0.28 (the score rings of `PLAN.md` §13.1); 2 mm between layers. A `night` post 0.04 m wide runs from the disc to the floor |
+| Spawn / hit | Scale 0.01 -> 1 in 150 ms ease-out; on a hit, 1 -> 0.01 in 120 ms ease-in, then removed; the next one appears 0.8 s later |
+| Round HUD | Top centre, 18 pt below the top edge, `hudNumber`, white with the HUD shadow: "42 S   SCORE 120"; the time turns `sun` in the last 10 s. Before the clock starts it shows the full round length |
+| Hit feedback | The §5.1 hit marker at the shot, and "+10" / "+5" / "+2" in Alfa Slab (26 pt, 32 pt and `sun` on a bull, `cream` otherwise, 1.5 pt `night` outline) 30 pt above it, rising 24 pt and fading over 600 ms; Reduce Motion: no rise |
+| Results | As §4 `results`: "ROUND OVER", the score in Alfa Slab 72 counting up over 600 ms, "NEW BEST" in `sun` or "BEST n", rows SHOTS / HITS / ACCURACY, Again and Menu; `sting_results` plays |
+
 ### 5.1 Combat effects (added 2026-11-26)
 
 The user's direction: effects come from the finger, impacts read clearly, and being hit

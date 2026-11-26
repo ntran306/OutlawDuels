@@ -185,3 +185,62 @@ struct ShakeEffect: GeometryEffect {
         ProjectionTransform(CGAffineTransform(translationX: amplitude * sin(progress * .pi * 2 * cycles), y: 0))
     }
 }
+
+/// One target hit: where it was aimed, the points and whether it was the bull.
+struct HitFx: Identifiable, Equatable {
+    let id: Int
+    let point: Vec2
+    let points: Int
+    let bull: Bool
+}
+
+/// Four ticks around the shot, white or `sun` on a bull: scale 1.3 -> 1.0 in 80 ms, gone at
+/// 120 ms (GUI.md §5.1).
+struct HitMarker: View {
+    let bull: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scale: CGFloat = 1.3
+    @State private var opacity = 1.0
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<4, id: \.self) { i in
+                Capsule()
+                    .fill(bull ? Theme.sun : Theme.hudWhite)
+                    .frame(width: 7, height: 2)
+                    .offset(x: 10 + 3.5)
+                    .rotationEffect(.degrees(45 + Double(i) * 90))
+            }
+        }
+        .frame(width: 40, height: 40)
+        .hudShadow()
+        .scaleEffect(reduceMotion ? 1 : scale)
+        .opacity(opacity)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.08)) { scale = 1.0 }
+            withAnimation(.easeIn(duration: 0.04).delay(0.08)) { opacity = 0 }
+        }
+    }
+}
+
+/// "+10" in Alfa Slab rising 24 pt and fading over 600 ms; `sun` on a bull, `cream` otherwise.
+struct PointsFloat: View {
+    let points: Int
+    let bull: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var done = false
+
+    var body: some View {
+        Text("+\(points)")
+            .font(Font.custom(Theme.alfaName, fixedSize: bull ? 32 : 26))
+            .foregroundStyle(bull ? Theme.sun : Theme.cream)
+            .shadow(color: Theme.night, radius: 0, x: 1.5, y: 1.5)
+            .shadow(color: Theme.night, radius: 0, x: -1.5, y: -1.5)
+            .offset(y: done && !reduceMotion ? -24 : 0)
+            .opacity(done ? 0 : 1)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.6)) { done = true }
+            }
+            .accessibilityHidden(true)
+    }
+}

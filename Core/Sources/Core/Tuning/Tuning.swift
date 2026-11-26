@@ -23,6 +23,18 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var uiLaunchMs: Double = 1600
     public var uiDuskMs: Double = 500
 
+    // §13.1 Practice Range
+    public var rangeRoundS: Double = 60
+    public var rangeTargetRadiusM: Double = 0.25
+    public var rangeNearM: Double = 3
+    public var rangeMidM: Double = 5
+    public var rangeFarM: Double = 8
+    public var rangeHeightMinM: Double = 1.2
+    public var rangeHeightMaxM: Double = 1.8
+    public var rangeEyeHeightM: Double = 1.4
+    public var rangeRespawnS: Double = 0.8
+    public var rangeBearingDeg: Double = 40
+
     // docs/GUI.md §5.1 combat effects
     public var fxHitPulseBase: Double = 0.35
     public var fxHitPulseLowBoost: Double = 0.25

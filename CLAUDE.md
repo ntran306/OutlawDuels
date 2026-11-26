@@ -43,6 +43,10 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   at the aimed point, reticle recoil, red edge pulse on each hit plus a held low-health
   vignette, HUD shake, Core Haptics (`App/Haptics/HapticsPlayer.swift`). `Health` with the
   §1A.3 resistance is in `Core`; hits come only from a HIT ME debug button until a bot exists.
+- Practice Range playable (2026-11-26, not run on a device (U)): `ShotResolver`/`HitMath`
+  and the §13.1 round in `Core`; RealityKit targets, round HUD, results and best score in
+  the app. Shot rays use the current camera pose (interim until the §1B.2 room-space aim).
+  A networking-core session was proposed as a card (Core/Net, Core/Match only).
 - Recorder, step 0e (2026-11-26, not run on a device (U)): debug controls on the match
   screen record the seven `PLAN.md` §19.5 recordings to `Documents/telemetry/` and send them
   to the dev server; `swift run --package-path Core odreplay build/device` replays them
