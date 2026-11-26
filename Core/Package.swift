@@ -11,5 +11,7 @@ let package = Package(
     targets: [
         .target(name: "Core", path: "Sources/Core"),
         .testTarget(name: "CoreTests", dependencies: ["Core"], path: "Tests/CoreTests"),
+        // Laptop tool: replays phone recordings through the gun trigger (PLAN.md §1B.6).
+        .executableTarget(name: "odreplay", dependencies: ["Core"], path: "Tools/odreplay"),
     ]
 )

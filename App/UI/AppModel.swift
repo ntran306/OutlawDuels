@@ -14,6 +14,8 @@ final class AppModel: ObservableObject {
     let haptics: HapticsPlayer
     /// The local player's health and hit-taken effects.
     let vitals: PlayerVitals
+    /// Hand-tracker recordings for offline tuning (PLAN.md §1B.6).
+    let recorder: RecorderModel
 
     // What is on screen.
     @Published private(set) var screen: Screen = .launch
@@ -86,6 +88,7 @@ final class AppModel: ObservableObject {
         haptics = hapticsPlayer
         gun = FingerGunModel(audio: audioPlayer, haptics: hapticsPlayer, tuning: { devClient.tuning })
         vitals = PlayerVitals(audio: audioPlayer, haptics: hapticsPlayer, tuning: { devClient.tuning })
+        recorder = RecorderModel(pipeline: gun.pipeline, dev: devClient, audio: audioPlayer, tuning: { devClient.tuning })
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
         practiceCount = useCount
         _ = flow.handle(.setUseCount(useCount))

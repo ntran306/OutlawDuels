@@ -61,6 +61,7 @@ final class FingerGunModel: ObservableObject {
             sigmaZ: tuning.fingertipSigmaZ, sigmaA: tuning.fingertipSigmaA, v0: 1,
             gateSigma: tuning.gateSigma, gateMaxSkips: tuning.gateMaxSkips)
 
+        pipeline.setHandMinConfidence(Float(tuning.handJointMinConf))
         let hands: any HandTracker = pipeline
         hands.setHandHandler { [weak self] sample, time in
             Task { @MainActor in self?.handleHand(sample, time: time) }
@@ -93,6 +94,7 @@ final class FingerGunModel: ObservableObject {
         guard tuning != appliedTuning else { return }
         appliedTuning = tuning
         trigger.config = GunTriggerConfig(tuning: tuning)
+        pipeline.setHandMinConfidence(Float(tuning.handJointMinConf))
         filter.setNoise(
             sigmaZ: tuning.fingertipSigmaZ, sigmaA: tuning.fingertipSigmaA,
             gateSigma: tuning.gateSigma, gateMaxSkips: tuning.gateMaxSkips)

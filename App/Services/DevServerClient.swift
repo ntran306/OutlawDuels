@@ -70,6 +70,27 @@ final class DevServerClient: ObservableObject {
         }
     }
 
+    /// Sends a recording to `POST /telemetry/<name>` (PLAN.md §1B.6). Returns false when no
+    /// dev server is set or the upload fails; the file stays on the phone either way.
+    func uploadTelemetry(fileURL: URL, name: String) async -> Bool {
+        guard let base = URL(string: address), base.host != nil else { return false }
+        var request = URLRequest(url: base.appendingPathComponent("telemetry").appendingPathComponent(name))
+        request.httpMethod = "POST"
+        request.setValue("application/x-ndjson", forHTTPHeaderField: "Content-Type")
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.waitsForConnectivity = false
+        let uploadSession = URLSession(configuration: config)
+        defer { uploadSession.finishTasksAndInvalidate() }
+        do {
+            let (_, response) = try await uploadSession.upload(for: request, fromFile: fileURL)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch {
+            Log.message("telemetry_upload_failed", String(describing: error))
+            return false
+        }
+    }
+
     private func pollTuning(_ base: URL) async {
         do {
             let (data, response) = try await session.data(from: base.appendingPathComponent("tuning.json"))

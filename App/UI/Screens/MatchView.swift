@@ -8,6 +8,7 @@ struct MatchView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var gun: FingerGunModel
     @ObservedObject var vitals: PlayerVitals
+    @ObservedObject var recorder: RecorderModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var drawOpacity = 0.0
@@ -89,14 +90,18 @@ struct MatchView: View {
         }
         .overlay(alignment: .bottomLeading) {
             if model.debugOverlay {
-                // Stand-in for incoming fire until a bot or another player exists (GUI.md §5.1).
-                Button("HIT ME") { vitals.takeGunHit() }
-                    .buttonStyle(ThemeButtonStyle(kind: .secondary))
-                    .frame(width: 120)
-                    .padding(.leading, 12)
-                    .padding(.bottom, 72)
+                VStack(alignment: .leading, spacing: 8) {
+                    recorderControls
+                    // Stand-in for incoming fire until a bot or another player exists (GUI.md §5.1).
+                    Button("HIT ME") { vitals.takeGunHit() }
+                        .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                        .frame(width: 120)
+                }
+                .padding(.leading, 12)
+                .padding(.bottom, 72)
             }
         }
+        .onDisappear { recorder.stop() }
         .onAppear {
             guard model.previousScreen == .countdown else { return }
             drawOpacity = 1
@@ -111,6 +116,52 @@ struct MatchView: View {
         }
         .onChange(of: vitals.hitCount) { _, _ in
             showHitTaken()
+        }
+    }
+
+    // MARK: Recorder (PLAN.md §1B.6, §19.5)
+
+    private var recorderControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                recorder.nextPreset()
+            } label: {
+                Text("\(recorder.presetIndex + 1) · \(recorder.preset.title)")
+                    .font(Theme.caption)
+                    .tracking(13 * 0.12)
+                    .foregroundStyle(Theme.cream)
+                    .lineLimit(1)
+                    .padding(.horizontal, Theme.s3)
+                    .frame(height: 44)
+                    .background(Theme.night.opacity(0.5), in: Capsule())
+            }
+            .disabled(recorder.isBusy)
+            .accessibilityHint("Chooses which recording to make")
+
+            Button(recordLabel) {
+                if recorder.isBusy { recorder.stop() } else { recorder.start() }
+            }
+            .buttonStyle(ThemeButtonStyle(kind: .secondary))
+            .frame(width: 190)
+
+            if let status = recorder.status {
+                Text(status)
+                    .font(Theme.caption)
+                    .tracking(13 * 0.12)
+                    .foregroundStyle(Theme.hudWhite)
+                    .lineLimit(2)
+                    .frame(width: 240, alignment: .leading)
+                    .hudShadow()
+            }
+        }
+    }
+
+    private var recordLabel: String {
+        switch recorder.phase {
+        case .idle: return "RECORD 60 S"
+        case .leadIn(let left): return "STARTS IN \(left)"
+        case .recording(let seconds): return "● \(seconds) S · STOP"
+        case .finishing: return "SAVING…"
         }
     }
 

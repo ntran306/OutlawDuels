@@ -28,6 +28,8 @@ private struct PixelBufferBox: @unchecked Sendable {
 final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked Sendable {
     typealias BodyCallback = @Sendable (_ sightings: [PlayerSighting], _ frameTimeSec: Double) -> Void
     typealias BarcodeCallback = @Sendable (_ payloads: [String]) -> Void
+    /// Every processed hand frame, with or without a hand, for the recorder (PLAN.md §1B.6).
+    typealias RecordCallback = @Sendable (_ frame: RecordingFrame, _ camera: CameraInfo) -> Void
 
     /// `.play`: hand and body detection. `.scan`: only QR codes, at 5 Hz (PLAN.md §6).
     enum Mode: Sendable { case play, scan }
@@ -39,7 +41,7 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
 
     private static let bodyIntervalSec = 0.1          // BODY_POSE_HZ 10
     private static let barcodeIntervalSec = 0.2       // 5 Hz (T), PLAN.md §6
-    private static let jointMinConfidence: Float = 0.3   // BODY_JOINT_MIN_CONF, also for the hand's key joints
+    private static let jointMinConfidence: Float = 0.3   // BODY_JOINT_MIN_CONF
 
     /// Vision joints in MediaPipe landmark order 0...20.
     private static let handJoints: [VNHumanHandPoseObservation.JointName] = [
@@ -50,9 +52,6 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         .ringMCP, .ringPIP, .ringDIP, .ringTip,
         .littleMCP, .littlePIP, .littleDIP, .littleTip,
     ]
-    /// Landmarks that must be confidently seen: wrist, the whole index finger, middle MCP.
-    /// The curled fingers are hidden behind the hand, so their estimates are accepted as given.
-    private static let requiredLandmarks = [0, 5, 6, 7, 8, 9]
 
     private let lock = NSLock()
     private var viewAspect: Float = 390.0 / 844.0
@@ -64,6 +63,9 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private var barcodeBusy = false
     private var lastBarcodeTime = 0.0
     private var onBarcodes: BarcodeCallback?
+    private var onRecord: RecordCallback?
+    /// `Tuning.handJointMinConf`: the confidence rule of `VisionHandRecord.sample`.
+    private var handMinConfidence: Float = 0.3
     private var onHand: HandResultHandler?
     private var onBodies: BodyCallback?
 
@@ -99,10 +101,28 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         lock.unlock()
     }
 
+    func setRecordHandler(_ handler: RecordCallback?) {
+        lock.lock()
+        onRecord = handler
+        lock.unlock()
+    }
+
+    func setHandMinConfidence(_ value: Float) {
+        lock.lock()
+        handMinConfidence = value
+        lock.unlock()
+    }
+
     func setMode(_ newMode: Mode) {
         lock.lock()
         mode = newMode
         lock.unlock()
+    }
+
+    func currentViewAspect() -> Float {
+        lock.lock()
+        defer { lock.unlock() }
+        return viewAspect
     }
 
     /// Width / height of the screen the camera picture fills.
@@ -117,6 +137,16 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         let time = frame.timestamp
         let pose = CoreBridging.pose(frame.camera.transform)
         let box = PixelBufferBox(buffer: frame.capturedImage)
+        let k = frame.camera.intrinsics
+        let camera = CameraInfo(
+            fx: Double(k.columns.0.x), fy: Double(k.columns.1.y), cx: Double(k.columns.2.x), cy: Double(k.columns.2.y),
+            width: Int(frame.camera.imageResolution.width), height: Int(frame.camera.imageResolution.height))
+        let track: Int
+        switch frame.camera.trackingState {
+        case .notAvailable: track = 0
+        case .limited: track = 1
+        case .normal: track = 2
+        }
 
         lock.lock()
         frameIndex += 1
@@ -136,6 +166,8 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         }
         let handCallback = onHand
         let bodyCallback = onBodies
+        let recordCallback = onRecord
+        let minConfidence = handMinConfidence
         let barcodeCallback = onBarcodes
         lock.unlock()
 
@@ -151,10 +183,12 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
 
         if runHand {
             handQueue.async { [self] in
-                let sample = detectHand(box.buffer, time: time, pose: pose, viewAspect: aspect)
+                let record = detectHandRecord(box.buffer, viewAspect: aspect)
+                let sample = record?.sample(timeSec: time, pose: pose, viewAspect: aspect, minConfidence: minConfidence)
                 lock.lock()
                 handBusy = false
                 lock.unlock()
+                recordCallback?(RecordingFrame(t: time, pose: pose, vis: record, track: track), camera)
                 handCallback?(sample, time)
             }
         }
@@ -174,7 +208,9 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         Float(CVPixelBufferGetHeight(buffer)) / Float(max(1, CVPixelBufferGetWidth(buffer)))
     }
 
-    private func detectHand(_ buffer: CVPixelBuffer, time: Double, pose: Pose, viewAspect: Float) -> HandPoseSample? {
+    /// Vision's hand result with all 21 joints, whatever their confidence, in viewport
+    /// units. Nil when no hand was found or a joint is missing from the result.
+    private func detectHandRecord(_ buffer: CVPixelBuffer, viewAspect: Float) -> VisionHandRecord? {
         let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .right, options: [:])
         do {
             try handler.perform([handRequest])
@@ -186,26 +222,20 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         else { return nil }
 
         let imageAspect = uprightAspect(buffer)
-        var viewport: [Vec2] = []
-        var world: [Vec3] = []
-        var confidenceSum: Float = 0
+        var viewport: [[Float]] = []
+        var confidences: [Float] = []
         viewport.reserveCapacity(HandLandmark.count)
-        world.reserveCapacity(HandLandmark.count)
-
-        for (index, joint) in Self.handJoints.enumerated() {
+        confidences.reserveCapacity(HandLandmark.count)
+        for joint in Self.handJoints {
             guard let point = points[joint] else { return nil }
-            if Self.requiredLandmarks.contains(index), point.confidence < Self.jointMinConfidence { return nil }
             // Vision points are 0...1 of the upright image, origin bottom-left.
             let image = Vec2(Float(point.location.x), Float(point.location.y))
             let p = ViewportMapping.aspectFill(image, imageAspect: imageAspect, viewAspect: viewAspect)
-            viewport.append(p)
-            world.append(ViewportMapping.isotropic(p, viewAspect: viewAspect))
-            confidenceSum += point.confidence
+            viewport.append([p.x, p.y])
+            confidences.append(point.confidence)
         }
-
-        return HandPoseSample(
-            captureTimeSec: time, worldFromCamera: pose, isRightHand: observation.chirality == .right,
-            score: confidenceSum / Float(HandLandmark.count), viewport: viewport, worldM: world)
+        let score = confidences.reduce(0, +) / Float(HandLandmark.count)
+        return VisionHandRecord(vp: viewport, conf: confidences, right: observation.chirality == .right, score: score)
     }
 
     private func detectBarcodes(_ buffer: CVPixelBuffer) -> [String] {

@@ -53,7 +53,7 @@ struct RootView: View {
         case .settings: SettingsScreen(model: model, dev: model.dev)
         case .practiceBriefing: PracticeBriefingView(model: model)
         case .countdown: CountdownView(model: model)
-        case .match: MatchView(model: model, gun: model.gun, vitals: model.vitals)
+        case .match: MatchView(model: model, gun: model.gun, vitals: model.vitals, recorder: model.recorder)
         case .pause: PauseView(model: model)
         case .lobby: LobbyView(model: model)
         case .join: JoinScanView(model: model)

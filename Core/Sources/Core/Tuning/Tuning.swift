@@ -64,6 +64,12 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var gunAimHistory: Int = 15
     public var gunAimLookbackMaxMs: Double = 250
 
+    /// Minimum Vision confidence for the wrist, index finger and middle MCP (§1B.7 uses the same 0.3).
+    public var handJointMinConf: Double = 0.3
+    /// Length of one recording, seconds (§1B.6, §19.5).
+    public var recDurationS: Double = 60
+    public var recLeadInS: Double = 3
+
     // §1B.2 aim filter in room space
     public var aimSigmaZRad: Double = 0.004
     public var aimSigmaARadS2: Double = 12

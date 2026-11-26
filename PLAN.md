@@ -391,6 +391,7 @@ Heat ladder, driven by `ProcessInfo.thermalState`:
 | Tool | Specification |
 |---|---|
 | Recorder | Writes `Application Support/OutlawDuels/telemetry/rec_<unixMs>.jsonl`. Line 1: `{"v":1,"intrinsics":[fx,fy,cx,cy],"imageSize":[w,h],"device":"..."}`. Then one line per hand-tracker frame: `{"t":sec,"cam":[px,py,pz,qx,qy,qz,qw],"mp":{"vp":[[x,y]x21],"w":[[x,y,z]x21],"score":s,"right":bool}|null,"vis":{"vp":[[x,y]x21],"conf":[c x21]}|null,"track":0|1|2}`. About 1.2 kB a line, 2.2 MB a minute at 30 Hz (T). |
+| Recorder as built (2026-11-26) | Changes to the row above: the file is `Documents/telemetry/rec_<unixMs>_<slug>.jsonl` (Documents, so the Files app shows it; `<slug>` names the §19.5 recording). The header adds `viewAspect` (screen width / height, needed to rebuild the 2D measures), `label`, `app` and `os`. `vis` is `{"vp":[[x,y]x21],"conf":[c x21],"right":bool,"score":s}` with **all** 21 joints whatever their confidence, in viewport units; the confidence rule (`VisionHandRecord.sample`, `Tuning.handJointMinConf` 0.3 on the wrist, index finger and middle MCP) is applied on replay, so it can be retuned offline. `mp` is always null until step 0f. About 0.6 kB a line. Format and reader: `Core/Sources/Core/Hands/HandRecording.swift`. Laptop replay: `swift run --package-path Core odreplay build/device` prints lines, bad lines, duration, rate, hand %, shots, cocks and losses per recording (`--tuning tools/tuning.json` to try thresholds, `--times` for shot times). Controls: on the match screen with the Debug readout on: a chip that cycles the seven §19.5 recordings, and RECORD 60 S (3 s lead-in with ticks, `recLeadInS`, `recDurationS`); leaving the screen stops and keeps a partial file. |
 | Dev server | `tools/devserver.py`, Python standard library only, port 8765. `GET /tuning.json` serves `tools/tuning.json`; `POST /telemetry/<name>` and `POST /log` save under `build/device/`. |
 | App setting | "Dev server" field, e.g. `http://192.168.1.20:8765`. When set, the app polls `/tuning.json` every 2 s (T) and uploads logs every 5 s (T). Needs `NSAppTransportSecurity` > `NSAllowsLocalNetworking = true` for plain HTTP on the LAN. Without a server, recordings leave the phone through the share sheet (`UIFileSharingEnabled`). |
 | Tuning | `Core/Sources/Core/Tuning/Tuning.swift`: one `Codable` struct with every named scalar (T) constant, defaults equal to this plan; JSON keys are the camelCase property names (`GUN_BASE_DAMAGE` is `gunBaseDamage`), plus `revision: Int`. Unnamed or non-scalar (T) values are added by the phase that first uses them. `TuningStore.apply(json:)` starts from the defaults and overrides fields present in the file, so a key removed from the file returns to its default; unknown keys are logged, not fatal; a file that is not a JSON object or gives a field the wrong type is rejected whole and the previous tuning stays. The HUD shows the tuning revision in use. |
@@ -1651,8 +1652,9 @@ and player detection) was built before the recorder.
 | GUI pass 1 (`docs/GUI.md` §10) | Built; compiles in CI; not run on a device |
 | Hand and player detection, first version | Built on Apple Vision; compiles in CI; not run on a device. `KalmanCv1D`/`KalmanCv2D`, `GunGesture`, `GunTrigger`, `Magazine` and the §1B.7 step 1 anchor rule are in `Core` with tests. Aim is filtered in viewport space, not yet the room space of §1B.2. |
 | Combat effects (`docs/GUI.md` §5.1) | Built 2026-11-26 in screen space: muzzle flash and smoke at the fingertip, impact puff, recoil, hit-taken pulse and low-health vignette, haptics, `Health` with the §1A.3 resistance in `Core`; a HIT ME debug button stands in for incoming fire. Not run on a device |
+| 0e recorder | Built 2026-11-26 (row "Recorder as built" of §1B.6), with `odreplay` on the laptop; not run on a device |
 | QR join, without networking | Built 2026-11-26: `JoinCode` in `Core` with tests; host lobby shows its QR (CoreImage); `join` screen scans with Vision at 5 Hz; `tools/join_qr.py` makes a test code on the laptop. Not run on a device |
-| 0e, 0f, 0g | Not started |
+| 0f, 0g | Not started |
 
 Order from here (each step only after the one before it):
 
@@ -1869,6 +1871,14 @@ occlusion check, an Android port of gun mode.
 
 Recording set for Phase 0 (each 60 s, with the recorder build, phone in one hand and the
 finger gun in the other, held in front of the rear camera):
+
+How, with the build of 2026-11-26: on the laptop run `python tools/devserver.py` and type
+the address it prints into Settings > Dev server. Turn on Settings > Debug readout. Start
+the Practice Range; on the match screen tap the recording chip until it shows the
+recording you want, tap RECORD 60 S, and get into position during the 3 s lead-in. It
+stops by itself, plays a confirm sound and sends the file to `build/device/` on the
+laptop. Without a dev server the files stay in Files > On My iPhone > OutlawDuels >
+telemetry. Then run `swift run --package-path Core odreplay build/device`.
 
 | # | Recording | Used for |
 |---|---|---|

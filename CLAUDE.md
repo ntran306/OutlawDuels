@@ -43,6 +43,10 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   at the aimed point, reticle recoil, red edge pulse on each hit plus a held low-health
   vignette, HUD shake, Core Haptics (`App/Haptics/HapticsPlayer.swift`). `Health` with the
   §1A.3 resistance is in `Core`; hits come only from a HIT ME debug button until a bot exists.
+- Recorder, step 0e (2026-11-26, not run on a device (U)): debug controls on the match
+  screen record the seven `PLAN.md` §19.5 recordings to `Documents/telemetry/` and send them
+  to the dev server; `swift run --package-path Core odreplay build/device` replays them
+  through `GunTrigger` on the laptop. Format in `Core/Sources/Core/Hands/HandRecording.swift`.
 - QR join without networking (2026-11-26, not run on a device (U)): `JoinCode` in `Core`;
   Host shows its QR in the lobby, Join scans with Vision on the `join` screen; test codes
   from `tools/join_qr.py`. The user asked for a laptop server on the same Wi-Fi for
