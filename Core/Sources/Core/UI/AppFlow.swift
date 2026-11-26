@@ -4,11 +4,13 @@ import Foundation
 
 public enum Screen: UInt8, Sendable, Equatable, CaseIterable {
     case launch, menu, settings, practiceBriefing, countdown, match, results, pause, lobby, sync, dead
+    /// Appended 2026-11-26 so the other raw values keep their numbers.
+    case join
 
     /// True when the live camera, not the sky, is the background.
     public var isCameraScreen: Bool {
         switch self {
-        case .countdown, .match, .results, .pause, .sync, .dead: return true
+        case .countdown, .match, .results, .pause, .sync, .dead, .join: return true
         case .launch, .menu, .settings, .practiceBriefing, .lobby: return false
         }
     }
@@ -17,7 +19,7 @@ public enum Screen: UInt8, Sendable, Equatable, CaseIterable {
 public enum FlowEvent: Sendable, Equatable {
     case launchFinished, setUseCount(Bool), tapPractice, tapHost, tapJoin, tapSettings, tapBack, tapStart,
          cameraReady, countdownFinished, roundEnded, tapAgain, tapMenu, tapPause, tapResume, tapLeave,
-         allSynced, died, respawned, hostLost
+         allSynced, died, respawned, hostLost, codeScanned
 }
 
 public enum TransitionKind: UInt8, Sendable, Equatable {
@@ -40,7 +42,8 @@ public struct AppFlow: Sendable, Equatable {
     public private(set) var settingsReturn: Screen = .menu
     /// Result of the count vote (GUI.md §7.1); set by `.setUseCount`.
     public private(set) var useCount: Bool = false
-    /// True between `tapStart` on the practice briefing and `cameraReady`.
+    /// True between a tap that starts the camera (Start on the practice briefing, Join on
+    /// the menu) and `cameraReady`.
     public private(set) var awaitingCamera: Bool = false
 
     public init() {}
@@ -48,7 +51,8 @@ public struct AppFlow: Sendable, Equatable {
     /// Applies one event. Returns the step to animate, or nil when the event is ignored in
     /// this state. Two special cases: `.setUseCount` always applies and returns nil, and
     /// `.tapStart` on the practice briefing returns a step of kind `.none` to the same
-    /// screen, meaning "start the camera and send `.cameraReady`".
+    /// screen, meaning "start the camera and send `.cameraReady`". `.tapJoin` on the menu
+    /// does the same before the dusk into the `join` scanner.
     public mutating func handle(_ e: FlowEvent) -> FlowStep? {
         if case .setUseCount(let value) = e {
             useCount = value
@@ -66,7 +70,17 @@ public struct AppFlow: Sendable, Equatable {
         case (.menu, .tapSettings):
             settingsReturn = .menu
             return go(.settings, .sunSlide)
-        case (.menu, .tapHost), (.menu, .tapJoin): return go(.lobby, .sunSlide)
+        case (.menu, .tapHost): return go(.lobby, .sunSlide)
+        case (.menu, .tapJoin):
+            guard !awaitingCamera else { return nil }
+            awaitingCamera = true
+            return FlowStep(to: .menu, kind: .none)
+        case (.menu, .cameraReady):
+            guard awaitingCamera else { return nil }
+            return go(.join, .dusk)
+
+        case (.join, .codeScanned): return go(.lobby, .dawn)
+        case (.join, .tapBack): return go(.menu, .dawn)
 
         case (.settings, .tapBack):
             return settingsReturn == .pause ? go(.pause, .scrimIn) : go(.menu, .sunSlideBack)
@@ -134,7 +148,7 @@ public func sunPose(for s: Screen) -> SunPose? {
     case .settings: return SunPose(x: 0.86, y: 0.08, diameterPt: 56)
     case .practiceBriefing: return SunPose(x: 0.18, y: 0.12, diameterPt: 72)
     case .lobby: return SunPose(x: 0.82, y: 0.12, diameterPt: 72)
-    case .countdown, .match, .results, .pause, .sync, .dead: return nil
+    case .countdown, .match, .results, .pause, .sync, .dead, .join: return nil
     }
 }
 

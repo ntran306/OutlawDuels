@@ -17,6 +17,7 @@ import Testing
     private var menu: AppFlow { flow(.launchFinished) }
     private var briefing: AppFlow { flow(.launchFinished, .tapPractice) }
     private var lobby: AppFlow { flow(.launchFinished, .tapHost) }
+    private var join: AppFlow { flow(.launchFinished, .tapJoin, .cameraReady) }
     private var match: AppFlow { flow(.launchFinished, .tapPractice, .tapStart, .cameraReady) }
     private var pause: AppFlow { flow(.launchFinished, .tapPractice, .tapStart, .cameraReady, .tapPause) }
     private var results: AppFlow { flow(.launchFinished, .tapPractice, .tapStart, .cameraReady, .roundEnded) }
@@ -42,9 +43,36 @@ import Testing
         #expect(step(menu, .tapSettings) == FlowStep(to: .settings, kind: .sunSlide))
     }
 
-    @Test(arguments: [FlowEvent.tapHost, .tapJoin])
-    func menuToLobby(e: FlowEvent) {
-        #expect(step(menu, e) == FlowStep(to: .lobby, kind: .sunSlide))
+    @Test func menuHostToLobby() {
+        #expect(step(menu, .tapHost) == FlowStep(to: .lobby, kind: .sunSlide))
+    }
+
+    @Test func menuJoinStartsTheCameraThenDusksIntoTheScanner() {
+        var f = menu
+        #expect(f.handle(.tapJoin) == FlowStep(to: .menu, kind: .none))
+        #expect(f.awaitingCamera)
+        #expect(f.handle(.tapJoin) == nil)
+        #expect(f.handle(.cameraReady) == FlowStep(to: .join, kind: .dusk))
+        #expect(!f.awaitingCamera)
+    }
+
+    @Test func cameraReadyOnTheMenuWithoutJoinIsIgnored() {
+        #expect(step(menu, .cameraReady) == nil)
+    }
+
+    @Test func joinScannedCodeGoesToTheLobby() {
+        #expect(step(join, .codeScanned) == FlowStep(to: .lobby, kind: .dawn))
+    }
+
+    @Test func joinBackGoesToTheMenu() {
+        #expect(step(join, .tapBack) == FlowStep(to: .menu, kind: .dawn))
+    }
+
+    @Test func tappingPracticeWhileTheJoinCameraStartsCancelsTheJoin() {
+        var f = menu
+        _ = f.handle(.tapJoin)
+        #expect(f.handle(.tapPractice) == FlowStep(to: .practiceBriefing, kind: .sunSlide))
+        #expect(!f.awaitingCamera)
     }
 
     @Test func settingsBackToMenu() {
@@ -157,7 +185,7 @@ import Testing
         _ = countdown.handle(.setUseCount(true))
         _ = countdown.handle(.tapStart)
         _ = countdown.handle(.allSynced)
-        for f in [match, pause, results, dead, sync, countdown] {
+        for f in [match, pause, results, dead, sync, countdown, join] {
             #expect(f.screen.isCameraScreen)
             #expect(step(f, .hostLost) == FlowStep(to: .menu, kind: .dawn))
         }
@@ -175,7 +203,7 @@ import Testing
         let all: [FlowEvent] = [
             .launchFinished, .tapPractice, .tapHost, .tapJoin, .tapSettings, .tapBack, .tapStart, .cameraReady,
             .countdownFinished, .roundEnded, .tapAgain, .tapMenu, .tapPause, .tapResume, .tapLeave, .allSynced,
-            .died, .respawned, .hostLost,
+            .died, .respawned, .hostLost, .codeScanned,
         ]
         let allowed: [(AppFlow, [FlowEvent])] = [
             (AppFlow(), [.launchFinished]),
@@ -186,6 +214,7 @@ import Testing
             (match, [.tapPause, .roundEnded, .died, .hostLost]),
             (pause, [.tapResume, .tapSettings, .tapLeave, .hostLost]),
             (results, [.tapAgain, .tapMenu, .hostLost]),
+            (join, [.codeScanned, .tapBack, .hostLost]),
         ]
         for (f, ok) in allowed {
             for e in all where !ok.contains(e) {

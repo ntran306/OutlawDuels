@@ -27,12 +27,18 @@ private struct PixelBufferBox: @unchecked Sendable {
 /// to the two callbacks on worker queues, so the callbacks must hop to the main actor.
 final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked Sendable {
     typealias BodyCallback = @Sendable (_ sightings: [PlayerSighting], _ frameTimeSec: Double) -> Void
+    typealias BarcodeCallback = @Sendable (_ payloads: [String]) -> Void
+
+    /// `.play`: hand and body detection. `.scan`: only QR codes, at 5 Hz (PLAN.md §6).
+    enum Mode: Sendable { case play, scan }
 
     let delegateQueue = DispatchQueue(label: "outlawduels.arframes", qos: .userInteractive)
     private let handQueue = DispatchQueue(label: "outlawduels.hand", qos: .userInitiated)
     private let bodyQueue = DispatchQueue(label: "outlawduels.body", qos: .utility)
+    private let barcodeQueue = DispatchQueue(label: "outlawduels.barcode", qos: .userInitiated)
 
     private static let bodyIntervalSec = 0.1          // BODY_POSE_HZ 10
+    private static let barcodeIntervalSec = 0.2       // 5 Hz (T), PLAN.md §6
     private static let jointMinConfidence: Float = 0.3   // BODY_JOINT_MIN_CONF, also for the hand's key joints
 
     /// Vision joints in MediaPipe landmark order 0...20.
@@ -54,6 +60,10 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private var handBusy = false
     private var bodyBusy = false
     private var lastBodyTime = 0.0
+    private var mode: Mode = .play
+    private var barcodeBusy = false
+    private var lastBarcodeTime = 0.0
+    private var onBarcodes: BarcodeCallback?
     private var onHand: HandResultHandler?
     private var onBodies: BodyCallback?
 
@@ -64,6 +74,11 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         return request
     }()
     private let bodyRequest = VNDetectHumanBodyPoseRequest()
+    private let barcodeRequest: VNDetectBarcodesRequest = {
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        return request
+    }()
 
     /// `HandTracker`: where hand results go.
     func setHandHandler(_ handler: HandResultHandler?) {
@@ -75,6 +90,18 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     func setBodyHandler(_ handler: BodyCallback?) {
         lock.lock()
         onBodies = handler
+        lock.unlock()
+    }
+
+    func setBarcodeHandler(_ handler: BarcodeCallback?) {
+        lock.lock()
+        onBarcodes = handler
+        lock.unlock()
+    }
+
+    func setMode(_ newMode: Mode) {
+        lock.lock()
+        mode = newMode
         lock.unlock()
     }
 
@@ -94,16 +121,33 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         lock.lock()
         frameIndex += 1
         let aspect = viewAspect
-        let runHand = frameIndex % 2 == 0 && !handBusy
+        let playing = mode == .play
+        let runHand = playing && frameIndex % 2 == 0 && !handBusy
         if runHand { handBusy = true }
-        let runBody = !bodyBusy && time - lastBodyTime >= Self.bodyIntervalSec
+        let runBody = playing && !bodyBusy && time - lastBodyTime >= Self.bodyIntervalSec
         if runBody {
             bodyBusy = true
             lastBodyTime = time
         }
+        let runBarcode = mode == .scan && !barcodeBusy && time - lastBarcodeTime >= Self.barcodeIntervalSec
+        if runBarcode {
+            barcodeBusy = true
+            lastBarcodeTime = time
+        }
         let handCallback = onHand
         let bodyCallback = onBodies
+        let barcodeCallback = onBarcodes
         lock.unlock()
+
+        if runBarcode {
+            barcodeQueue.async { [self] in
+                let payloads = detectBarcodes(box.buffer)
+                lock.lock()
+                barcodeBusy = false
+                lock.unlock()
+                if !payloads.isEmpty { barcodeCallback?(payloads) }
+            }
+        }
 
         if runHand {
             handQueue.async { [self] in
@@ -162,6 +206,16 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         return HandPoseSample(
             captureTimeSec: time, worldFromCamera: pose, isRightHand: observation.chirality == .right,
             score: confidenceSum / Float(HandLandmark.count), viewport: viewport, worldM: world)
+    }
+
+    private func detectBarcodes(_ buffer: CVPixelBuffer) -> [String] {
+        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .right, options: [:])
+        do {
+            try handler.perform([barcodeRequest])
+        } catch {
+            return []
+        }
+        return (barcodeRequest.results ?? []).compactMap { $0.payloadStringValue }
     }
 
     private func detectBodies(_ buffer: CVPixelBuffer, viewAspect: Float) -> [PlayerSighting] {

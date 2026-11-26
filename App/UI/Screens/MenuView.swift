@@ -22,19 +22,19 @@ struct MenuView: View {
                     Button("PRACTICE RANGE") { model.send(.tapPractice) }
                         .buttonStyle(ThemeButtonStyle(kind: .primary))
                         .reveal(model, 1)
-                    // Host and Join arrive with multiplayer in Phase 3.
-                    Button("HOST A DUEL") {}
-                        .buttonStyle(ThemeButtonStyle(kind: .secondary))
-                        .opacity(0.4)
-                        .allowsHitTesting(false)
-                        .accessibilityHint("Not available yet")
-                        .reveal(model, 2)
-                    Button("JOIN A DUEL") {}
-                        .buttonStyle(ThemeButtonStyle(kind: .secondary))
-                        .opacity(0.4)
-                        .allowsHitTesting(false)
-                        .accessibilityHint("Not available yet")
-                        .reveal(model, 3)
+                    // Host shows a join code and Join scans one; connecting is Phase 3.
+                    Button("HOST A DUEL") {
+                        model.prepareHost()
+                        model.send(.tapHost)
+                    }
+                    .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                    .reveal(model, 2)
+                    Button("JOIN A DUEL") {
+                        model.prepareJoin()
+                        model.send(.tapJoin)
+                    }
+                    .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                    .reveal(model, 3)
                     // Below y 0.45, so text on the sky is night (GUI.md §9).
                     Button("SETTINGS") { model.send(.tapSettings) }
                         .buttonStyle(ThemeButtonStyle(kind: .tertiary(Theme.night)))

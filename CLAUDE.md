@@ -43,6 +43,11 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   at the aimed point, reticle recoil, red edge pulse on each hit plus a held low-health
   vignette, HUD shake, Core Haptics (`App/Haptics/HapticsPlayer.swift`). `Health` with the
   §1A.3 resistance is in `Core`; hits come only from a HIT ME debug button until a bot exists.
+- QR join without networking (2026-11-26, not run on a device (U)): `JoinCode` in `Core`;
+  Host shows its QR in the lobby, Join scans with Vision on the `join` screen; test codes
+  from `tools/join_qr.py`. The user asked for a laptop server on the same Wi-Fi for
+  reliability: planned as an optional dedicated host (`PLAN.md` §10.5, §15 row 10), which
+  means host logic must live in `Core` (`MatchHost`) behind `Transport`, never in `App/`.
 - Laptop tools installed and checked 2026-11-14: Swift 6.4.2 (a throwaway package built and
   passed a Swift Testing test; edit-build-test took 7 s), GitHub CLI 2.104.0 signed in with
   `repo` and `workflow` scopes, Sideloadly with desktop iTunes and iCloud. `swift` and `gh`

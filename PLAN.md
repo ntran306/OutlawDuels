@@ -810,6 +810,24 @@ The host's sync screen shows, in portrait:
 The marker is a fixed image rather than the QR itself so ARKit can validate it at build
 time; the QR only carries the address. Manual IP entry is the fallback for joining.
 
+**Join code and where it is shown (2026-11-26).** The GUI spec puts the join QR on the
+host's **lobby** screen, so joining and aligning are two scans: the QR in the lobby
+(join), then the marker on the sync screen (align). The QR is not drawn on the sync screen.
+`Core/Sources/Core/Net/JoinCode.swift`:
+
+| Rule | Value |
+|---|---|
+| Text | `OD1|<IPv4>|<port>|<matchId>`, ASCII, `|` between exactly 4 fields, at most 40 characters |
+| `OD1` | Join-code format version. A code starting `OD` with another version is reported as "made by a newer version" (`unsupportedVersion`); anything else as "not an Outlaw Duels code" (`notOurs`) |
+| IPv4 | Dotted decimal, 4 parts of 1–3 digits, each 0–255. Rejected: `0.0.0.0`, `255.255.255.255`, `127.x.x.x`, `169.254.x.x` (link-local, means no DHCP) |
+| Port | Decimal 1–65535; the UDP port of §10 (7777); TCP is port + 1 |
+| `matchId` | Decimal `UInt32` 1–4294967295, random per hosted match (`UInt32.random(in: 1...)`), checked again in `HelloMsg` (§1B.9) |
+| Host address | The phone's IPv4 on `en0` (Wi-Fi), else `bridge100` (its own Personal Hotspot, §1A.8), else the first other `en*`; never loopback or link-local. None found: the lobby says to join Wi-Fi or turn on Personal Hotspot |
+| Scanning | Vision `VNDetectBarcodesRequest`, symbology `.qr`, on `ARFrame.capturedImage` at 5 Hz (T) while the `join` screen is up; hand and body detection are paused meanwhile |
+
+Built 2026-11-26 without networking: the host lobby shows its code, the client scans it and
+shows the host it found. Connecting is Phase 3.
+
 Procedure:
 
 1. Host holds the phone at chest height, screen toward the clients, rear camera seeing the
@@ -1254,6 +1272,25 @@ Dead players are not tested in §8. There is no physical respawn point in v1 (T)
 | Tracking lost | UNTRACKED for > 10 s | Prompt that player to re-scan the host marker; the match continues |
 | App backgrounded | SwiftUI `scenePhase` becomes `.background` | Treated as client silent; on resume the AR session relocalises, then the "client returns" row applies |
 
+### 10.5 Dedicated host on the laptop (option, proposed 2026-11-26)
+
+The user asked for a way to run the match from a local server on the same Wi-Fi, so it is
+reliable for every player. The phone-hosted design stays the default (play anywhere with
+no laptop); this adds the laptop as an optional host that runs the same host code.
+
+| Item | Rule |
+|---|---|
+| Why | With a phone host, the match ends when that phone's battery dies, it overheats, takes a call or is backgrounded (§10.4, §1B.9 "Host loss"). A laptop host has none of those, steadier timing and no camera or AR load, and every phone is then just a player. |
+| What | A Swift command-line program `OutlawHost`, an executable target in `Core/Package.swift` that depends on `Core`. It runs on Windows (the user's laptop), macOS or Linux. |
+| Same code | The host role is written once as `Core/Sources/Core/Match/MatchHost.swift` (roster, handshake, shot validity, damage, life states, match state, pose batching), talking only through `Transport` (§12) and a clock. A host phone runs it over `NetworkTransport` (Network.framework); the laptop runs it over `SocketTransport` (plain sockets: Winsock through `WinSDK` on Windows, POSIX elsewhere), in a separate target so `Core` stays Foundation-only. **Rule from now:** no host logic in `App/`. |
+| Join | `OutlawHost` prints its join code (§6) and `tools/join_qr.py` renders it as a QR on the laptop screen; phones scan it exactly like a phone host's lobby code. |
+| Shared frame | There is no host screen to scan, so alignment uses the printed marker (§1B.4), which needs no host phone. Clock: the laptop's uptime is server time (§5). |
+| Slots | All 10 slots are players. |
+| What it does not fix | Networks that block device-to-device traffic (client isolation, many guest and campus networks): the phones must still reach the laptop. Only an internet relay (§18) gets past that. Personal Hotspot still works if the laptop joins the hotspot. |
+| When | Phase 4, after a 1 v 1 works phone-hosted in Phase 3b. Earlier, in 3b, if the host phone fails the heat or frame-rate criteria while hosting. |
+| Acceptance | 2 phones plus the laptop host: a duel to 5 completes 3 times in a row; force-quitting one player's app does not end the match and it rejoins in <= 15 s; laptop host CPU < 10 %; pose loss < 2 %; the 10-player load test of Phase 4 passes against it. |
+| (U) | Windows Firewall must allow inbound UDP 7777 and TCP 7778 for `OutlawHost` (Windows asks on first run); Swift socket code on Windows is untested here. |
+
 ---
 
 ## 11. Killcam
@@ -1550,6 +1587,7 @@ neon background and effects.
 | 6 | Leaderboard backend | Supabase free tier over `URLSession` (works with free signing) | Game Center: needs the Apple Developer Program |
 | 7 | Hand tracker | **Working tracker since 2026-11-16:** Apple Vision `VNDetectHumanHandPoseRequest` (2D, no dependency), thresholds provisional (§7.6). Still chosen by measurement (§1B.1 #9), in the order of §17: Vision is measured first | MediaPipe Tasks (3D points, Swift package (U)), added only if Vision fails the Phase 1 detection criteria |
 | 8 | Respawn rule | Timer only (§10.3) | Walk back to a team base marker |
+| 10 | Who hosts a match (§10.5) | A player's phone (play anywhere) | The laptop as a dedicated host on the same Wi-Fi, for reliability; built in Phase 4 as an option |
 
 ---
 
@@ -1613,6 +1651,7 @@ and player detection) was built before the recorder.
 | GUI pass 1 (`docs/GUI.md` §10) | Built; compiles in CI; not run on a device |
 | Hand and player detection, first version | Built on Apple Vision; compiles in CI; not run on a device. `KalmanCv1D`/`KalmanCv2D`, `GunGesture`, `GunTrigger`, `Magazine` and the §1B.7 step 1 anchor rule are in `Core` with tests. Aim is filtered in viewport space, not yet the room space of §1B.2. |
 | Combat effects (`docs/GUI.md` §5.1) | Built 2026-11-26 in screen space: muzzle flash and smoke at the fingertip, impact puff, recoil, hit-taken pulse and low-health vignette, haptics, `Health` with the §1A.3 resistance in `Core`; a HIT ME debug button stands in for incoming fire. Not run on a device |
+| QR join, without networking | Built 2026-11-26: `JoinCode` in `Core` with tests; host lobby shows its QR (CoreImage); `join` screen scans with Vision at 5 Hz; `tools/join_qr.py` makes a test code on the laptop. Not run on a device |
 | 0e, 0f, 0g | Not started |
 
 Order from here (each step only after the one before it):

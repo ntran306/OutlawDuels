@@ -55,7 +55,9 @@ struct RootView: View {
         case .countdown: CountdownView(model: model)
         case .match: MatchView(model: model, gun: model.gun, vitals: model.vitals)
         case .pause: PauseView(model: model)
-        case .results, .lobby, .sync, .dead: EmptyView()   // pass 2 and Phase 3
+        case .lobby: LobbyView(model: model)
+        case .join: JoinScanView(model: model)
+        case .results, .sync, .dead: EmptyView()   // pass 2 and Phase 3
         }
     }
 }

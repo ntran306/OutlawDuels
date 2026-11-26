@@ -40,6 +40,15 @@ final class AppModel: ObservableObject {
     @Published private(set) var wordmarkShown = false
     @Published private(set) var captionShown = false
 
+    // Joining (PLAN.md §6). No networking yet: the lobby only shows the code.
+    @Published private(set) var isHost = false
+    /// The code this phone shows when hosting; nil when it has no usable Wi-Fi address.
+    @Published private(set) var hostCode: JoinCode?
+    /// The code this phone scanned when joining.
+    @Published private(set) var joinedCode: JoinCode?
+    /// One line under the scanner frame for a code that is not ours; nil when none.
+    @Published private(set) var scanMessage: String?
+
     // Settings.
     @Published var showLog = false
     @Published var debugOverlay: Bool {
@@ -63,6 +72,8 @@ final class AppModel: ObservableObject {
     private var launchStarted = false
     private var launchTask: Task<Void, Never>?
     private var stingPlayed = false
+    private var scanMessageTask: Task<Void, Never>?
+    private var lastRejectedCode = ""
 
     init() {
         let defaults = UserDefaults.standard
@@ -84,6 +95,10 @@ final class AppModel: ObservableObject {
             fonts[name] = UIFont(name: name, size: 12) == nil ? 0 : 1
         }
         Log.event("fonts_loaded", fonts)
+
+        gun.pipeline.setBarcodeHandler { [weak self] payloads in
+            Task { @MainActor in self?.handleScanned(payloads) }
+        }
         fps.start()
     }
 
@@ -131,6 +146,58 @@ final class AppModel: ObservableObject {
             audio.play(.uiTap)
         default:
             break
+        }
+    }
+
+    // MARK: Joining (PLAN.md §6)
+
+    /// Before Host: find this phone's Wi-Fi address and make a fresh match code.
+    func prepareHost() {
+        isHost = true
+        joinedCode = nil
+        let address = LocalAddress.wifiIPv4().flatMap { IPv4($0) }
+        hostCode = address.flatMap { JoinCode(host: $0, port: JoinCode.defaultPort, matchId: JoinCode.randomMatchId()) }
+        Log.message("host_code", hostCode?.text ?? "no address")
+    }
+
+    func prepareJoin() {
+        isHost = false
+        hostCode = nil
+        joinedCode = nil
+        scanMessage = nil
+        lastRejectedCode = ""
+    }
+
+    private func handleScanned(_ payloads: [String]) {
+        guard screen == .join, !inTransition, joinedCode == nil else { return }
+        var rejection: (text: String, message: String)?
+        for payload in payloads {
+            do throws(JoinCodeError) {
+                let code = try JoinCode.parse(payload)
+                joinedCode = code
+                Log.message("join_code_scanned", code.text)
+                send(.codeScanned)
+                return
+            } catch {
+                switch error {
+                case .notOurs:
+                    rejection = rejection ?? (payload, "NOT AN OUTLAW DUELS CODE")
+                case .unsupportedVersion:
+                    rejection = (payload, "MADE BY A NEWER VERSION — UPDATE THE APP")
+                case .malformed:
+                    rejection = (payload, "THAT CODE IS DAMAGED — TRY AGAIN")
+                }
+            }
+        }
+        guard let rejection, rejection.text != lastRejectedCode || scanMessage == nil else { return }
+        lastRejectedCode = rejection.text
+        scanMessage = rejection.message
+        Log.message("join_code_rejected", String(rejection.text.prefix(60)))
+        scanMessageTask?.cancel()
+        scanMessageTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.scanMessage = nil
         }
     }
 
@@ -236,6 +303,7 @@ final class AppModel: ObservableObject {
         previousScreen = screen
         screen = to
         gun.weaponsLive = (to == .match)
+        gun.pipeline.setMode(to == .join ? .scan : .play)
     }
 
     private func applySky(for s: Screen) {

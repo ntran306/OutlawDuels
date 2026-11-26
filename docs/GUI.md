@@ -111,7 +111,8 @@ Layout values assume 390 x 844 pt (iPhone 12); positions are fractions so other 
 | `countdown` | Camera | none | Shown only when a count was voted (§7.1). Digit "3", "2", "1" then "DRAW" centred, `countdown` style ("DRAW" at 96 pt), `cream` with 2 pt `night` outline | Now |
 | `match` | Camera | none | HUD of §5. While the match is in STANDOFF (§7.1): caption "FIRE WHEN READY" in `caption` style, white with the HUD shadow, centred at y 0.16; it fades out in 150 ms at the first shot | Now, fake values |
 | `results` | Camera under `night` 70 % scrim | none | Caption "ROUND OVER" (or "YOU WIN" / "YOU LOSE" in duels); score in Alfa Slab 72; three stat rows (shots, hits, accuracy %); Again (primary), Menu (secondary) | Now |
-| `lobby` | Sky + skyline | (0.82, 0.12, 72) | Back; title "LOBBY"; join QR 220 pt on `cream` rounded 16 (host only); roster rows: colour disc 20 pt (plus glyph if on), "PLAYER n", ready dot, count-vote mark ("3-2-1" in `caption` when that player votes for a count); toggle row "Vote for 3-2-1 count" (each player, default off); Start (primary, host only) | Phase 3 |
+| `lobby` | Sky + skyline | (0.82, 0.12, 72) | Back; title "LOBBY"; join QR 220 pt on `cream` rounded 16 (host only; 196 pt code plus 12 pt quiet zone, drawn with `.interpolation(.none)`), under it a `night` 50 % panel rounded 16 with "PLAYERS SCAN THIS" and the address in `caption`; with no Wi-Fi address the panel says "Join Wi-Fi or turn on Personal Hotspot" instead of a QR; a client instead sees "FOUND THE HOST" and the address and match number in the panel; roster rows: colour disc 20 pt (plus glyph if on), "PLAYER n", ready dot, count-vote mark ("3-2-1" in `caption` when that player votes for a count); toggle row "Vote for 3-2-1 count" (each player, default off); Start (primary, host only) | Phase 3 |
+| `join` | Camera | none | Back (tertiary, `cream`, HUD shadow, top left); caption "SCAN THE HOST'S CODE" at y 0.22, white with the HUD shadow; 240 pt bracket frame (four corners 36 pt long, `cream` 3 pt) centred; under it one `caption` line for a code that is not ours ("NOT AN OUTLAW DUELS CODE" or "MADE BY A NEWER VERSION — UPDATE THE APP"), shown 2.0 s (T). A found code plays `ui_confirm` and goes to `lobby` | Now (2026-11-26) |
 | `sync` | Camera | none | Caption "SCAN THE HOST'S SCREEN"; 240 pt square bracket frame `cream` 3 pt; progress ring `sun` | Phase 3 |
 | `dead` | Camera under `night` 55 % scrim | none | Title "DOWN"; caption "BACK IN n" counting `RESPAWN_WAIT_S`; killer's colour disc 28 pt | Phase 3 |
 | `pause` | Camera under `night` 70 % scrim | none | Resume (primary), Settings (secondary), Leave (tertiary, `danger` text) | Now |
@@ -255,7 +256,10 @@ public func sunPose(for s: Screen) -> SunPose?        // nil on camera screens
 | cameraDenied | `tapBack` | practiceBriefing | sunSlideBack | `ui_back` |
 | menu | `tapPractice` | practiceBriefing | sunSlide | `ui_tap`, `ui_whoosh` |
 | menu | `tapSettings` | settings | sunSlide | same |
-| menu | `tapHost` / `tapJoin` (Phase 3) | lobby | sunSlide | same |
+| menu | `tapHost` | lobby | sunSlide | same |
+| menu | `tapJoin` (starts the camera) then `cameraReady` | join | dusk | `ui_tap` |
+| join | `codeScanned` (a valid `OD1` code) | lobby | dawn | `ui_confirm` |
+| join | `tapBack` | menu | dawn | `ui_back` |
 | settings | `tapBack` | `settingsReturn` | sunSlideBack (to menu) or scrimIn (to pause) | `ui_back` |
 | practiceBriefing | `tapBack` | menu | sunSlideBack | `ui_back` |
 | practiceBriefing | `tapStart` then `cameraReady`, `useCount` true | countdown | dusk | `ui_confirm` |
