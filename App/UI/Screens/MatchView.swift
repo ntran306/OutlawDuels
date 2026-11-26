@@ -2,24 +2,39 @@ import Core
 import SwiftUI
 
 /// Match HUD (GUI.md §5) over the camera, driven by the finger gun: the reticle follows
-/// the smoothed fingertip, the pips are the magazine, and every person the camera sees
-/// gets a colour marker. HP is still a fixed 72 until damage exists.
+/// the smoothed fingertip, the pips are the magazine, every person the camera sees gets a
+/// colour marker, and shots and hits draw the cartoony effects of GUI.md §5.1.
 struct MatchView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var gun: FingerGunModel
+    @ObservedObject var vitals: PlayerVitals
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @State private var drawOpacity = 0.0
     @State private var drawScale = 1.2
-    @State private var flashScale = 2.2
-    @State private var flashOpacity = 0.0
+    @State private var shots: [ShotFx] = []
+    @State private var recoil: CGFloat = 0
+    @State private var hitPulse = 0.0
+    @State private var hudShake: CGFloat = 0
+    @State private var pipShake: CGFloat = 0
+    @State private var hpPop: CGFloat = 1
 
-    private let hp = 72.0
     private let colorIndex = 0
     /// Until multiplayer assigns colours, everyone seen is drawn in colour 1 (orange).
     private let otherColorIndex = 1
+    /// At most this many shots' worth of effects alive (GUI.md §5.1).
+    private let maxShotEffects = 4
 
     var body: some View {
         ZStack {
             trackingLayer
+
+            // Hit-taken edges: the held low-health red plus a pulse on each hit.
+            DamageVignette(opacity: vitals.lowHealthOpacity, inner: model.dev.tuning.fxVignetteInner)
+                .modifier(Breathing(active: vitals.hp > 0 && vitals.hp <= 25))
+                .animation(.easeOut(duration: 0.2), value: vitals.hp)
+            DamageVignette(opacity: hitPulse, inner: model.dev.tuning.fxVignetteInner)
+
             if !model.useCount {
                 GeometryReader { geo in
                     Text("FIRE WHEN READY")
@@ -43,7 +58,10 @@ struct MatchView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .topLeading) {
-            status.padding(.leading, 12).padding(.top, 12)
+            status
+                .modifier(ShakeEffect(amplitude: reduceMotion ? 0 : 4, cycles: 3, progress: hudShake))
+                .padding(.leading, 12)
+                .padding(.top, 12)
         }
         .overlay(alignment: .topTrailing) {
             Button {
@@ -69,28 +87,71 @@ struct MatchView: View {
                 .padding(12)
                 .accessibilityHidden(true)
         }
+        .overlay(alignment: .bottomLeading) {
+            if model.debugOverlay {
+                // Stand-in for incoming fire until a bot or another player exists (GUI.md §5.1).
+                Button("HIT ME") { vitals.takeGunHit() }
+                    .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                    .frame(width: 120)
+                    .padding(.leading, 12)
+                    .padding(.bottom, 72)
+            }
+        }
         .onAppear {
             guard model.previousScreen == .countdown else { return }
             drawOpacity = 1
             withAnimation(.easeOut(duration: 0.12)) { drawScale = 1.0 }
             withAnimation(.easeIn(duration: 0.30).delay(0.12)) { drawOpacity = 0 }
         }
-        .onChange(of: gun.shotCount) { _, _ in
-            Task {
-                var instant = Transaction()
-                instant.disablesAnimations = true
-                withTransaction(instant) {
-                    flashScale = 0.6
-                    flashOpacity = 1
-                }
-                try? await Task.sleep(nanoseconds: 16_000_000)
-                withAnimation(.easeOut(duration: 0.18)) {
-                    flashScale = 2.2
-                    flashOpacity = 0
-                }
-            }
+        .onChange(of: gun.shotCount) { _, count in
+            addShot(count)
+        }
+        .onChange(of: gun.dryCount) { _, _ in
+            withAnimation(.linear(duration: 0.16)) { pipShake += 1 }
+        }
+        .onChange(of: vitals.hitCount) { _, _ in
+            showHitTaken()
         }
     }
+
+    // MARK: Effects
+
+    private func addShot(_ count: Int) {
+        let fx = ShotFx(
+            id: count, muzzle: gun.lastShotMuzzle, impact: gun.lastShotAim,
+            spinDeg: Double((count * 37) % 45))
+        shots.append(fx)
+        if shots.count > maxShotEffects { shots.removeFirst(shots.count - maxShotEffects) }
+        Task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            shots.removeAll { $0.id == fx.id }
+        }
+        guard !reduceMotion else { return }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { recoil = -8 }
+        Task {
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            withAnimation(.easeOut(duration: 0.10)) { recoil = 0 }
+        }
+    }
+
+    private func showHitTaken() {
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) {
+            hitPulse = vitals.lastPulsePeak
+            hpPop = reduceMotion ? 1 : 1.25
+        }
+        Task {
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            withAnimation(.easeOut(duration: 0.45)) { hitPulse = 0 }
+            withAnimation(.easeOut(duration: 0.18)) { hpPop = 1 }
+        }
+        withAnimation(.linear(duration: 0.18)) { hudShake += 1 }
+    }
+
+    // MARK: Layers
 
     /// Everything placed in camera-picture coordinates: full screen, origin bottom-left.
     private var trackingLayer: some View {
@@ -99,6 +160,7 @@ struct MatchView: View {
             let h = geo.size.height
             let aim = gun.aim ?? Vec2(0.5, 0.5)
             let ring = 26 - 14 * CGFloat(gun.triggerTravel)
+            let impactDelay = model.dev.tuning.fxImpactDelayMs / 1000
             ZStack {
                 // People: a disc in the player colour above each neck (PLAN.md §1B.8).
                 ForEach(Array(gun.sightings.enumerated()), id: \.offset) { _, sighting in
@@ -111,13 +173,15 @@ struct MatchView: View {
                         .fill(Theme.hudWhite.opacity(0.7))
                 }
 
-                // Shot flash where the shot was aimed.
-                Circle()
-                    .stroke(Theme.sun, lineWidth: 2)
-                    .frame(width: 22, height: 22)
-                    .scaleEffect(flashScale)
-                    .opacity(flashOpacity)
-                    .position(x: CGFloat(gun.lastShotAim.x) * w, y: (1 - CGFloat(gun.lastShotAim.y)) * h)
+                // Shot effects: impact at the aimed point, flash and smoke at the finger.
+                ForEach(shots) { fx in
+                    ImpactPuff(delay: impactDelay)
+                        .position(point(fx.impact, w, h))
+                    SmokePuff()
+                        .position(point(fx.muzzle, w, h))
+                    MuzzleFlash(spinDeg: fx.spinDeg)
+                        .position(point(fx.muzzle, w, h))
+                }
 
                 // Reticle at the smoothed fingertip; the sun ring closes as the thumb drops.
                 ZStack {
@@ -133,7 +197,8 @@ struct MatchView: View {
                         .frame(width: 6, height: 6)
                 }
                 .opacity(gun.aim == nil ? 0.35 : 1)
-                .position(x: CGFloat(aim.x) * w, y: (1 - CGFloat(aim.y)) * h)
+                .position(point(aim, w, h))
+                .offset(y: recoil)
             }
             .frame(width: w, height: h)
         }
@@ -141,19 +206,29 @@ struct MatchView: View {
         .allowsHitTesting(false)
     }
 
+    private func point(_ p: Vec2, _ w: CGFloat, _ h: CGFloat) -> CGPoint {
+        CGPoint(x: CGFloat(p.x) * w, y: (1 - CGFloat(p.y)) * h)
+    }
+
     private var status: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let hp = vitals.hp
+        let fraction = CGFloat(hp) / CGFloat(vitals.maxHp)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Circle()
                     .fill(Theme.playerColors[colorIndex])
                     .frame(width: 12, height: 12)
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.hudWhite.opacity(0.35)).frame(width: 120, height: 6)
-                    Capsule().fill(hp <= 25 ? Theme.danger : Theme.sun).frame(width: 120 * hp / 100, height: 6)
+                    Capsule()
+                        .fill(hp <= 25 ? Theme.danger : Theme.sun)
+                        .frame(width: 120 * fraction, height: 6)
+                        .animation(.easeOut(duration: 0.2), value: hp)
                 }
-                Text("\(Int(hp))")
+                Text("\(hp)")
                     .font(Theme.hudNumber)
                     .foregroundStyle(Theme.hudWhite)
+                    .scaleEffect(hpPop, anchor: .leading)
             }
             HStack(spacing: 5) {
                 ForEach(0..<gun.magazineSize, id: \.self) { index in
@@ -164,6 +239,7 @@ struct MatchView: View {
                     }
                 }
             }
+            .modifier(ShakeEffect(amplitude: reduceMotion ? 0 : 3, cycles: 2, progress: pipShake))
             .padding(.leading, 20)
 
             if model.debugOverlay {
@@ -177,7 +253,7 @@ struct MatchView: View {
         }
         .hudShadow()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Health \(Int(hp)), rounds \(gun.rounds)")
+        .accessibilityLabel("Health \(hp), rounds \(gun.rounds)")
     }
 
     private var trackingLine: String {

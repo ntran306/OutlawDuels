@@ -15,8 +15,12 @@ final class FingerGunModel: ObservableObject {
     /// Shape measures of the latest frame (PLAN.md §7.2), for tuning on the device.
     @Published private(set) var measures: GunMeasures?
     @Published private(set) var rounds: Int
-    /// Where the last shot was aimed and its running number; drives the shot flash.
+    /// Where the last shot was aimed (lookback point) and its running number; drives the effects.
     @Published private(set) var lastShotAim = Vec2(0.5, 0.5)
+    /// Where the finger was when the last shot left; the muzzle flash is drawn here.
+    @Published private(set) var lastShotMuzzle = Vec2(0.5, 0.5)
+    /// Running number of dry fires; a change shakes the pip row.
+    @Published private(set) var dryCount = 0
     @Published private(set) var shotCount = 0
     /// People seen by the body detector, anchors in viewport units.
     @Published private(set) var sightings: [PlayerSighting] = []
@@ -30,6 +34,7 @@ final class FingerGunModel: ObservableObject {
     let magazineSize: Int
 
     private let audio: AudioPlayer
+    private let haptics: HapticsPlayer
     private let currentTuning: @MainActor () -> Tuning
     private var appliedTuning: Tuning
     private var trigger: GunTrigger
@@ -42,8 +47,9 @@ final class FingerGunModel: ObservableObject {
 
     /// `tuning` is read on every hand result, so a change in `tools/tuning.json` takes
     /// effect without a rebuild.
-    init(audio: AudioPlayer, tuning currentTuning: @escaping @MainActor () -> Tuning) {
+    init(audio: AudioPlayer, haptics: HapticsPlayer, tuning currentTuning: @escaping @MainActor () -> Tuning) {
         self.audio = audio
+        self.haptics = haptics
         self.currentTuning = currentTuning
         let tuning = currentTuning()
         appliedTuning = tuning
@@ -112,7 +118,8 @@ final class FingerGunModel: ObservableObject {
         let snapshot = trigger.update(sample, nowSec: time, aim: filtered)
 
         for event in snapshot.events where event == .shot {
-            fire(at: snapshot.shotAim ?? filtered ?? Vec2(0.5, 0.5), snapshot: snapshot)
+            let aimed = snapshot.shotAim ?? filtered ?? Vec2(0.5, 0.5)
+            fire(at: aimed, muzzle: filtered ?? aimed, snapshot: snapshot)
         }
         if snapshot.handAbsent {
             filter.reset()
@@ -130,14 +137,16 @@ final class FingerGunModel: ObservableObject {
         measures = snapshot.measures
     }
 
-    private func fire(at point: Vec2, snapshot: GunSnapshot) {
+    private func fire(at point: Vec2, muzzle: Vec2, snapshot: GunSnapshot) {
         guard weaponsLive else { return }
         switch magazine.fire() {
         case .fired(let remaining):
             rounds = remaining
             lastShotAim = point
+            lastShotMuzzle = muzzle
             shotCount += 1
             audio.play(.shot)
+            haptics.shot()
             var fields: [String: Double] = ["x": Double(point.x), "y": Double(point.y), "rounds": Double(remaining)]
             if let m = snapshot.measures {
                 fields["trigger"] = Double(m.trigger)
@@ -147,6 +156,8 @@ final class FingerGunModel: ObservableObject {
             Log.event("shot", fields)
         case .dry:
             audio.play(.dry)
+            haptics.dry()
+            dryCount += 1
             Log.event("dry")
         }
     }

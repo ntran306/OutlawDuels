@@ -10,6 +10,8 @@ enum Theme {
     static let cream = Color(hex: 0xFFF1D6)
     static let danger = Color(hex: 0xD8382E)
     static let hudWhite = Color.white
+    /// Impact puffs (GUI.md §5.1).
+    static let dust = Color(hex: 0xC9A77C)
 
     /// Player colours of PLAN.md §1B.8, by `colorIndex` 0–9.
     static let playerColors: [Color] = [

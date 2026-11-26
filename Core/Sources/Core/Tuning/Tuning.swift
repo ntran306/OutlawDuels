@@ -23,6 +23,13 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var uiLaunchMs: Double = 1600
     public var uiDuskMs: Double = 500
 
+    // docs/GUI.md §5.1 combat effects
+    public var fxHitPulseBase: Double = 0.35
+    public var fxHitPulseLowBoost: Double = 0.25
+    public var fxLowHealthMax: Double = 0.6
+    public var fxVignetteInner: Double = 0.55   // fraction of the half-diagonal where the red starts
+    public var fxImpactDelayMs: Double = 60
+
     // §1A.3 health, damage, ammunition; §10.3 life state
     public var gunBaseDamage: Double = 10
     public var resistFloor: Double = 0.5

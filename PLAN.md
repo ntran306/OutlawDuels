@@ -138,7 +138,7 @@ depends on F4.
 | Menu | Top right, 44 x 44 pt | Three-bar button; opens pause, leave, settings |
 | Self view | Bottom right, 90 x 120 pt (T) | See below |
 | Reticle | At the aim point | Gun: dot. Bow: accuracy circle of §1A.4 |
-| Low-health effect | Screen edges | Red vignette, opacity `0.6 * (1 - hp / 100)^2` (T) |
+| Low-health effect | Screen edges | Red vignette, opacity `0.6 * (1 - hp / 100)^2` (T); plus a pulse on every hit taken. Drawing in `docs/GUI.md` §5.1: colour only, cartoony, no blood |
 
 Nothing else is drawn except tracers, hit markers and the players' colour markers (§1B.8).
 
@@ -323,6 +323,11 @@ too coarse to trust for that.
 | Shot | Sound `shot`; haptic of §1A.6; the reticle kicks up 0.01 viewport and recovers in 0.10 s (T). The camera picture does not move. |
 
 Budget (T): at most 30 effect entities alive, unlit materials only, no shadows.
+
+**Look and the interim version (2026-11-26):** the effects are cartoony and never bloody;
+their drawing, timing and the hit-taken effects (red screen edges, HUD shake, haptic) are
+specified in `docs/GUI.md` §5.1. Until `ShotResolver` and ARKit raycasts exist they are
+drawn in screen space at the fingertip and the lookback aim point.
 
 ### 1B.4 Bot opponent and printed marker
 
@@ -1607,6 +1612,7 @@ and player detection) was built before the recorder.
 | 0c, 0d | Built; compile in CI; **not run on a device** |
 | GUI pass 1 (`docs/GUI.md` §10) | Built; compiles in CI; not run on a device |
 | Hand and player detection, first version | Built on Apple Vision; compiles in CI; not run on a device. `KalmanCv1D`/`KalmanCv2D`, `GunGesture`, `GunTrigger`, `Magazine` and the §1B.7 step 1 anchor rule are in `Core` with tests. Aim is filtered in viewport space, not yet the room space of §1B.2. |
+| Combat effects (`docs/GUI.md` §5.1) | Built 2026-11-26 in screen space: muzzle flash and smoke at the fingertip, impact puff, recoil, hit-taken pulse and low-health vignette, haptics, `Health` with the §1A.3 resistance in `Core`; a HIT ME debug button stands in for incoming fire. Not run on a device |
 | 0e, 0f, 0g | Not started |
 
 Order from here (each step only after the one before it):

@@ -38,6 +38,11 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   thresholds are live-tunable (`Tuning` keys `gun...`). `HandTracker` is a pushed-handler
   protocol in `Core`. A Terms of Use screen is planned (`PLAN.md` §1B.10, `docs/GUI.md`
   `terms` screen, GUI pass 2); its wording is a draft with no legal review (U).
+- Combat effects (2026-11-26, `docs/GUI.md` §5.1, not run on a device (U)): cartoony and
+  never bloody, at the user's request. Muzzle flash and smoke at the fingertip, impact puff
+  at the aimed point, reticle recoil, red edge pulse on each hit plus a held low-health
+  vignette, HUD shake, Core Haptics (`App/Haptics/HapticsPlayer.swift`). `Health` with the
+  §1A.3 resistance is in `Core`; hits come only from a HIT ME debug button until a bot exists.
 - Laptop tools installed and checked 2026-11-14: Swift 6.4.2 (a throwaway package built and
   passed a Swift Testing test; edit-build-test took 7 s), GitHub CLI 2.104.0 signed in with
   `repo` and `workflow` scopes, Sideloadly with desktop iTunes and iCloud. `swift` and `gh`

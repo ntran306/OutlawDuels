@@ -53,7 +53,7 @@ struct RootView: View {
         case .settings: SettingsScreen(model: model, dev: model.dev)
         case .practiceBriefing: PracticeBriefingView(model: model)
         case .countdown: CountdownView(model: model)
-        case .match: MatchView(model: model, gun: model.gun)
+        case .match: MatchView(model: model, gun: model.gun, vitals: model.vitals)
         case .pause: PauseView(model: model)
         case .results, .lobby, .sync, .dead: EmptyView()   // pass 2 and Phase 3
         }

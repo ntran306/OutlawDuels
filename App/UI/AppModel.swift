@@ -11,6 +11,9 @@ final class AppModel: ObservableObject {
     let fps = FpsMeter()
     /// Hand tracking, trigger and magazine; also the people the camera sees.
     let gun: FingerGunModel
+    let haptics: HapticsPlayer
+    /// The local player's health and hit-taken effects.
+    let vitals: PlayerVitals
 
     // What is on screen.
     @Published private(set) var screen: Screen = .launch
@@ -68,7 +71,10 @@ final class AppModel: ObservableObject {
         let useCount = defaults.object(forKey: Self.practiceCountKey) as? Bool ?? true
         dev = devClient
         audio = audioPlayer
-        gun = FingerGunModel(audio: audioPlayer, tuning: { devClient.tuning })
+        let hapticsPlayer = HapticsPlayer()
+        haptics = hapticsPlayer
+        gun = FingerGunModel(audio: audioPlayer, haptics: hapticsPlayer, tuning: { devClient.tuning })
+        vitals = PlayerVitals(audio: audioPlayer, haptics: hapticsPlayer, tuning: { devClient.tuning })
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
         practiceCount = useCount
         _ = flow.handle(.setUseCount(useCount))
@@ -133,6 +139,7 @@ final class AppModel: ObservableObject {
     private func startCamera() {
         gun.reset()
         gun.refill()
+        vitals.restore()
         cameraActive = true
         Log.event("camera_start")
         Task { [weak self] in

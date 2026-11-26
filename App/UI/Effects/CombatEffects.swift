@@ -1,0 +1,187 @@
+import Core
+import SwiftUI
+
+/// The effects of docs/GUI.md §5.1: flat shapes, opacity/scale/offset/rotation only,
+/// cartoony and never bloody.
+
+/// One shot's effects: where the finger was (muzzle) and where the shot aimed (impact),
+/// both in viewport units with the origin bottom-left.
+struct ShotFx: Identifiable, Equatable {
+    let id: Int
+    let muzzle: Vec2
+    let impact: Vec2
+    let spinDeg: Double
+}
+
+/// An n-point star; `innerRatio` is the inner radius over the outer radius.
+struct StarburstShape: Shape {
+    var points = 8
+    var innerRatio: CGFloat = 0.39
+
+    func path(in rect: CGRect) -> Path {
+        let centre = CGPoint(x: rect.midX, y: rect.midY)
+        let outer = min(rect.width, rect.height) / 2
+        let inner = outer * innerRatio
+        var path = Path()
+        for i in 0..<(points * 2) {
+            let radius = i % 2 == 0 ? outer : inner
+            let angle = Double(i) * .pi / Double(points) - .pi / 2
+            let p = CGPoint(x: centre.x + radius * CGFloat(cos(angle)), y: centre.y + radius * CGFloat(sin(angle)))
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Starburst in `sun` with a `sunCore` centre: scale 0.5 -> 1.15 in 50 ms, then gone in 70 ms.
+struct MuzzleFlash: View {
+    let spinDeg: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scale: CGFloat = 0.5
+    @State private var opacity = 1.0
+
+    var body: some View {
+        ZStack {
+            StarburstShape()
+                .fill(Theme.sun)
+                .frame(width: 36, height: 36)
+                .rotationEffect(.degrees(spinDeg))
+            Circle()
+                .fill(Theme.sunCore)
+                .frame(width: 12, height: 12)
+        }
+        .scaleEffect(reduceMotion ? 1 : scale)
+        .opacity(opacity)
+        .onAppear {
+            if reduceMotion {
+                withAnimation(.easeOut(duration: 0.10)) { opacity = 0 }
+                return
+            }
+            withAnimation(.easeOut(duration: 0.05)) { scale = 1.15 }
+            withAnimation(.easeIn(duration: 0.07).delay(0.05)) { opacity = 0 }
+        }
+    }
+}
+
+/// Three cream discs drifting up and out, growing and fading over 450 ms.
+struct SmokePuff: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var done = false
+
+    private static let puffs: [(size: CGFloat, dx: CGFloat, dy: CGFloat)] = [(10, -8, -22), (14, 2, -26), (8, 9, -18)]
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<Self.puffs.count, id: \.self) { i in
+                let puff = Self.puffs[i]
+                Circle()
+                    .fill(Theme.cream.opacity(0.35))
+                    .frame(width: puff.size, height: puff.size)
+                    .scaleEffect(reduceMotion ? 1 : (done ? 1.4 : 0.6))
+                    .offset(x: done && !reduceMotion ? puff.dx : 0, y: done && !reduceMotion ? puff.dy : 0)
+            }
+        }
+        .opacity(done ? 0 : 1)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.45)) { done = true }
+        }
+    }
+}
+
+/// Dust discs flying out and a ring growing at the impact point, after `delay`.
+struct ImpactPuff: View {
+    let delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+    @State private var dustDone = false
+    @State private var ringDone = false
+
+    private static let sizes: [CGFloat] = [5, 7, 4, 6, 5, 7]
+    private static let jitterDeg: [Double] = [8, -12, 15, -5, 11, -14]
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<6, id: \.self) { i in
+                let angle = (Double(i) * 60 + Self.jitterDeg[i]) * .pi / 180
+                let distance: CGFloat = reduceMotion ? 22 : (dustDone ? 22 : 4)
+                Circle()
+                    .fill(Theme.dust)
+                    .frame(width: Self.sizes[i], height: Self.sizes[i])
+                    .offset(x: distance * CGFloat(cos(angle)), y: distance * CGFloat(sin(angle)))
+                    .opacity(dustDone ? 0 : 1)
+            }
+            ZStack {
+                Circle().stroke(Theme.night.opacity(0.4), lineWidth: 3)
+                Circle().stroke(Theme.cream, lineWidth: 1.5)
+            }
+            .frame(width: 28, height: 28)
+            .scaleEffect(reduceMotion || ringDone ? 1 : 6.0 / 28.0)
+            .opacity(ringDone ? 0 : 0.9)
+        }
+        .opacity(shown ? 1 : 0)
+        .task {
+            try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
+            shown = true
+            withAnimation(.easeOut(duration: 0.30)) { dustDone = true }
+            withAnimation(.easeOut(duration: 0.22)) { ringDone = true }
+        }
+    }
+}
+
+/// Red screen edges: clear in the middle, `danger` toward the corners. No blur, no texture.
+struct DamageVignette: View {
+    let opacity: Double
+    /// Where the red starts, as a fraction of the half-diagonal.
+    let inner: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let half = (geo.size.width * geo.size.width + geo.size.height * geo.size.height).squareRoot() / 2
+            RadialGradient(
+                colors: [Theme.danger.opacity(0), Theme.danger],
+                center: .center,
+                startRadius: half * CGFloat(inner),
+                endRadius: half)
+        }
+        .opacity(opacity)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Opacity x 0.85 <-> 1.0, 625 ms each way, while `active` and Reduce Motion is off.
+struct Breathing: ViewModifier {
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if active && !reduceMotion {
+            content.phaseAnimator([1.0, 0.85]) { view, phase in
+                view.opacity(phase)
+            } animation: { _ in
+                .easeInOut(duration: 0.625)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Horizontal shake: `cycles` full swings of `amplitude` points as `progress` goes 0 -> 1
+/// (animate it by +1 per shake).
+struct ShakeEffect: GeometryEffect {
+    var amplitude: CGFloat
+    var cycles: CGFloat
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: amplitude * sin(progress * .pi * 2 * cycles), y: 0))
+    }
+}

@@ -25,7 +25,7 @@ https://claude.ai/artifact/85X8C1uaic5eJAaSwTbn94 (look C).
 | Finger gun | No gun model in play: the player's real finger is the gun, and effects appear at the index fingertip (`PLAN.md` §1B.3). The drawn finger gun is the logo only |
 
 Rules that keep it professional: one accent (`sun`) per screen; no drop shadows on menu
-screens (one exception, the launch wordmark, §4); no gradients other than the sky and the sun; all spacing on a 4 pt grid; text is
+screens (one exception, the launch wordmark, §4); no gradients other than the sky, the sun and the damage vignette (§5.1); all spacing on a 4 pt grid; text is
 upper case only in Barlow Condensed labels; nothing bounces more than 6 % past its target.
 
 ## 2. Tokens
@@ -145,6 +145,53 @@ HUD micro-animations (each one view, opacity/scale/offset only):
 | Dry fire | Pip row shakes x ±3 pt, 2 cycles | 160 ms linear | Row opacity 1 -> 0.5 -> 1, 160 ms |
 | Hit taken | HP number scales 1.25 -> 1.0 | 180 ms ease-out | None |
 | Hit marker | `PLAN.md` §1B.3 (0.12 s) | — | Unchanged |
+
+### 5.1 Combat effects (added 2026-11-26)
+
+The user's direction: effects come from the finger, impacts read clearly, and being hit
+turns the screen's edges red, **cartoony and never bloody**. Rules for every effect here:
+
+- Flat shapes and colour only. No blood, splatter, wounds, cracked-glass or gore imagery
+  anywhere, including the death screen.
+- Each effect is one short-lived SwiftUI view animating only opacity, scale, offset and
+  rotation. At most 4 shots' worth of effects alive at once (T); older ones are dropped.
+- The camera picture never moves. Only the reticle and the HUD block move.
+- Drawn in screen space for now. The aim ray passes through the fingertip, so the muzzle
+  (0.45 m along the ray) and the impact both project onto the fingertip's pixel; the
+  §1B.3 3D tracer would project to a single point and is not drawn on screen. When
+  `ShotResolver` exists the impact moves to the projection of `ShotResult.impact`.
+
+New token: `dust` `#C9A77C` (impact puffs). The damage vignette is the third allowed
+gradient after the sky and the sun.
+
+Shooter side, per shot (`StarburstShape` = 8-point star, inner radius 39 % of outer):
+
+| Effect | Where | Drawing | Timing | Reduce Motion |
+|---|---|---|---|---|
+| Muzzle flash | Current smoothed fingertip | Starburst 36 pt, fill `sun`, rotated 0–44° (shot number x 37 mod 45); `sunCore` disc 12 pt on top | Scale 0.5 -> 1.15 in 50 ms ease-out; opacity 1 -> 0 over the next 70 ms | No scale; opacity 1 -> 0 in 100 ms |
+| Smoke puff | Same point | 3 discs `cream` 35 %, 10 / 14 / 8 pt | Drift to (-8, -22), (2, -26), (9, -18) pt, scale 0.6 -> 1.4, fade to 0, all over 450 ms ease-out | Fade only |
+| Recoil | Reticle | Moves 8 pt up (about 0.01 viewport, §1B.3) | Jumps up, returns in 100 ms ease-out | None |
+| Impact puff | The shot's lookback aim point (§7.3) | 6 discs `dust`, 4–7 pt, flying out to 22 pt at 60° steps (+/- 15° fixed jitter); a `cream` ring 1.5 pt on a 3 pt `night` 40 % ring, growing 6 -> 28 pt | Starts 60 ms after the shot (5 m at `TRACER_SPEED_MS` 80 m/s (T), until a real range exists); discs fade over 300 ms, ring over 220 ms, ease-out | Discs and ring at full size, fade only |
+| Hit marker (once hits exist) | Reticle | Four white ticks 7 x 2 pt at 45°, 10 pt from centre; `sun` ticks on a bullseye or a kill | Scale 1.3 -> 1.0 in 80 ms, gone at 120 ms | No scale |
+| Haptic | — | `PLAN.md` §1A.6 shot transient (0.8, 0.9); dry fire (0.3, 0.5) | With the shot | Unchanged |
+| Sound | — | `shot`; `ricochet` only once `ShotResolver` reports `kind == .none` (until then no miss sound, or every shot would ricochet) | | |
+
+Victim side, on a hit taken (`PLAN.md` §1A.3 damage with resistance):
+
+| Effect | Drawing | Timing | Reduce Motion |
+|---|---|---|---|
+| Hit pulse | Edge vignette: `RadialGradient` from `danger` at 0 % opacity at 55 % (T) of the screen's half-diagonal to `danger` at the corners; peak opacity `0.35 + 0.25 * (1 - hpAfter / 100)` (T) | On in one frame; out over 450 ms ease-out | Unchanged (no motion) |
+| Low-health vignette | Same gradient, held at `0.6 * (1 - hp / 100)^2` (§1A.5) | Opacity change 200 ms ease-out. At HP <= 25 it breathes: opacity x 0.85 <-> 1.0, 625 ms each way, ease-in-out, until HP rises | No breathing |
+| HP block shake | Own colour, HP bar, number and pips | x +/- 4 pt, 3 cycles, 180 ms linear | None |
+| HP number | §5 table (1.25 -> 1.0, 180 ms) | | None |
+| Haptic | §1A.6 continuous 0.30 s, intensity `0.6 + 0.4 * (1 - hpAfter / 100)`, sharpness 0.3 | With the hit | Unchanged |
+| Sound | `hurt` | With the hit | |
+| Direction arc (Phase 3) | A 60° arc, 6 pt, `danger`, on the screen edge toward the shooter | Fades over 600 ms | Unchanged |
+
+Until a bot or another player exists, a debug button "HIT ME" (shown with the Debug
+readout setting, bottom left) applies one `GUN_BASE_DAMAGE` hit. In the Practice Range HP
+then returns to 100 one second after reaching 0, standing in for respawn. The values and
+formulas live in `Core/Sources/Core/Combat/Health.swift` and `Tuning` keys `fx...`.
 
 ## 6. Animations
 
@@ -312,6 +359,7 @@ are preloaded into `AVAudioPCMBuffer`s at launch; `shot` has 4 player nodes for 
 | 1 | `tools/make_audio.py` and its WAVs (listen on the laptop first); fonts bundled; `Theme`; sky, sun, finger gun, skyline; `launch` and `menu` with the sun-slide between them; `AppFlow` in `Core` with tests; `uiTransitionMs` etc. in `Tuning`; `practiceBriefing` with the dusk into the existing camera view; HUD drawn with fake values (HP 72, 4 of 6 rounds) | Fonts load (not the system fallback), launch timing, sun slide smoothness, dusk with a live camera, HUD legibility in a bright and a dim room, fps |
 | 2 | Terms of Use, camera-refused screen and safety card (first, because a refused camera currently leaves a black picture); settings restyle, pause, countdown, results, HUD micro-animations driven by a debug button, ambience loop and all UI sounds, Reduce Motion variants | Remaining criteria of §11 |
 | 3 (Phase 3) | Lobby, sync, dead, marker glyphs | With multiplayer |
+| Effects (built 2026-11-26, between passes 1 and 2) | §5.1 shooter and victim effects in screen space, `Health` in `Core`, Core Haptics, the HIT ME debug button | Flash reads as coming from the finger; impact visible on a bright wall and a dark doorway; red edges noticeable but not alarming (the user's judgment); render >= 55 fps firing 5 shots a second |
 
 Pass 1 goes first because it holds every unknown: custom font registration through
 XcodeGen, hand-drawn shapes that have never been seen rendered, a spring animation over
@@ -320,6 +368,8 @@ XcodeGen, hand-drawn shapes that have never been seen rendered, a spring animati
 ## 11. Acceptance criteria
 
 - `swift test --package-path Core`: every row of the §7 table has a test; an event not in the table returns `nil`.
+- Effects: firing 5 shots a second for 10 s keeps render >= 55 fps and never more than 4 shots' worth of effect views alive; each shot shows the flash within 1 rendered frame of the `shot` log line.
+- Hit taken: 14 HIT ME taps from 100 HP give the damage sequence 10, 10, 9, 9, 8, 8, 7, 7, 7, 6, 6, 6, 5, 5 (`PLAN.md` §1A.3) and HP 0 on the 14th; the vignette opacity after each tap equals the §5.1 formula (logged as `hit_taken`); nothing red remains 0.5 s after a hit at full health.
 - Terms of Use: on a fresh install the menu cannot be reached without tapping "I AGREE"; the button is not tappable until the text is scrolled to its end; after accepting, 10 of 10 relaunches go straight to the menu; raising `TERMS_VERSION` by 1 shows the screen again on the next launch; the text is readable from Settings at any time.
 - Camera refused: with camera access off in Settings, Start shows `cameraDenied` within 0.6 s and never a black camera picture; Open Settings opens the app's page in Settings.
 - The log line `fonts_loaded` reports all 3 PostScript names present on the iPhone 12.
