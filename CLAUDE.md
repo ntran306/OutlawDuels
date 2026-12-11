@@ -76,6 +76,28 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   iOS 26.6.1 for testing, and an old Mac that cannot build.
 - Nothing in the plan has been tested on a device. Items marked (U) are unverified.
 
+## Working in a cloud session (laptop closed)
+
+Set up 2026-12-11 so the user can start work from the Claude mobile app while the laptop is
+off. A cloud session runs on Linux: there is no Mac, no Windows and no iPhone.
+
+- **Swift:** the SessionStart hook in `.claude/settings.json` runs `tools/cloud_setup.sh`,
+  which installs Swift 6.3.3 with swiftly (several minutes on the first start). Check
+  `swift --version`. If setup failed (it says why), do not install another way; rely on CI.
+- **Branch:** work on your own branch, never on `main`; commit and push it. CI (`.github/
+  workflows/ios.yml`) builds **every** branch: Core tests on Linux and under Xcode's Swift,
+  then the unsigned `.ipa`. App code (`App/`) compiles only there, so a push is the only
+  check of App changes.
+- **Check CI before calling work done.** If you cannot read the Actions results (`gh` not
+  signed in), say plainly that the build is unverified.
+- **Cannot be done here:** installing on the phone (Sideloadly), the dev server, recordings,
+  `tools/install.ps1`, anything needing the device. Leave those to the user.
+- **Hand-off:** finish with the branch name, what was tested where, what is unverified, and
+  the command the user runs on the laptop to get the build:
+  `powershell -ExecutionPolicy Bypass -File tools\install.ps1 -Branch <branch>`.
+- Same rules as everywhere: logic in `Core` with tests first, no language features newer
+  than Swift 6.3, update `PLAN.md` §17 "Progress and order" and this file's state section.
+
 ## How the work is organised
 
 - One hub session handles design features, skills and plugins, and overall high-level

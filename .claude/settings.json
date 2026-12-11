@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ \"$CLAUDE_CODE_REMOTE\" = \"true\" ]; then bash \"$CLAUDE_PROJECT_DIR/tools/cloud_setup.sh\"; fi",
+            "timeout": 900,
+            "statusMessage": "Installing Swift 6.3.3 for the cloud session"
+          }
+        ]
+      }
+    ]
+  }
+}

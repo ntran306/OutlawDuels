@@ -46,3 +46,6 @@ session-export-*.zip
 # XcodeGen output (generated on the CI runner)
 *.xcodeproj
 App/Info.plist
+
+# Personal Claude Code overrides
+.claude/settings.local.json

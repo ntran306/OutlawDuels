@@ -1,9 +1,10 @@
 name: ios
 
-# PLAN.md §2.1. Step 0b: Core tests in the cloud. The ios-ipa job is added in step 0c.
+# PLAN.md §2.1. Every branch is built, so work pushed by a cloud session (on its own
+# branch) also gets Core tests and an .ipa; tools/install.ps1 -Branch <name> fetches it.
 on:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 
 concurrency:
