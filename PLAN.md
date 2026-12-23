@@ -276,8 +276,10 @@ prediction. `RoomAimFilter.reticleViewport(at:currentPose:camera:)` and `shotRay
 implement the two bullets above; `RoomAimConfig(tuning:)` reads the `aim...` keys. Finding
 from the tests: with `AIM_SIGMA_Z_RAD` 0.004 and `AIM_SIGMA_A_RAD_S2` 12 the steady-state gain
 is about 0.9 at 30 Hz, so white noise of sigma_z is reduced only ~10 %; the Phase 1 jitter
-criterion will likely need a lower `aimSigmaARadS2`, chosen from recording 7 of §19.5. The App
-still aims in viewport space; wiring it in is the next step after the device test.
+criterion will likely need a lower `aimSigmaARadS2`, chosen from recording 7 of §19.5. Wired into
+the App 2026-12-23 behind `Tuning.aimRoomSpace` (default false, live-switchable): the reticle is
+the room direction projected with the hand result's own camera pose (not yet each rendered
+frame's), and the Practice Range shot uses `shotRay(nowSec:)` instead of `ARView.ray(through:)`.
 
 ### 1B.3 Shot resolution and effects
 

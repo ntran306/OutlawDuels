@@ -89,6 +89,10 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var recLeadInS: Double = 3
 
     // §1B.2 aim filter in room space
+    /// `AimSpace` of §1B.2: true aims in room space (`RoomAimFilter`, the shot ray from the
+    /// lookback sample's own camera pose); false keeps the viewport filter of §7.4. Off until
+    /// the portrait camera mapping is checked on the device (docs/DEVICE_TEST.md §8).
+    public var aimRoomSpace: Bool = false
     public var aimSigmaZRad: Double = 0.004
     public var aimSigmaARadS2: Double = 12
     public var aimV0RadS: Double = 1.5

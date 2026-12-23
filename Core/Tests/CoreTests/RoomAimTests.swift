@@ -199,6 +199,17 @@ private func close(_ a: Vec2, _ b: Vec2, _ tol: Float = 1e-4) -> Bool { (a - b).
         #expect(aim.history.count == aim.config.history)
     }
 
+    /// The app switches between viewport and room aim live from `tools/tuning.json`.
+    @Test func roomSpaceSwitchComesFromTheTuningFile() {
+        var store = TuningStore()
+        #expect(!store.current.aimRoomSpace)
+        let on = store.apply(json: Data(#"{"revision": 2, "aimRoomSpace": true}"#.utf8))
+        #expect(on.applied)
+        #expect(store.current.aimRoomSpace)
+        _ = store.apply(json: Data(#"{"revision": 3}"#.utf8))
+        #expect(!store.current.aimRoomSpace)
+    }
+
     @Test func configComesFromTuning() {
         var t = Tuning()
         t.aimSigmaZRad = 0.01

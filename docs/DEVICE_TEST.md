@@ -104,16 +104,21 @@ asks for one. Send the results back in a chat, or paste them under "Results" at 
       other gestures, drops walking, dim room, wall square at 3 m. These decide the 2D
       thresholds and whether MediaPipe is needed.
 
-## 8. Room-space aim (once its PR is merged)
+## 8. Room-space aim (switch, off by default)
 
-The room-space aim filter (`Core/Sources/Core/Gun/RoomAim.swift`, `PLAN.md` §1B.2) is in
-`Core` with tests but not yet wired into the app. Its one device-only assumption is the
-portrait camera mapping (`PortraitCamera`, marked U). When the app uses it, check:
+The room-space aim (`Core/Sources/Core/Gun/RoomAim.swift`, `PLAN.md` §1B.2) is wired in
+behind a switch. Turn it on live: in `tools/tuning.json` set `"aimRoomSpace": true` and
+raise `revision`; turn it off the same way. Shot log lines carry `room` 1 or 0. Its one
+device-only assumption is the portrait camera mapping (`PortraitCamera`, marked U). With
+it on, in the Practice Range:
 
 - [ ] Hold the phone still, finger still: the reticle sits on the fingertip, not off to
       one side or mirrored.
 - [ ] Rock the phone ±5° at about 2 Hz with the hand resting on something fixed: the
       reticle stays on the same spot in the room.
+- [ ] 10 shots at the 5 m target with it on, then 10 with it off: hits on ______ / off
+      ______. If the reticle sits off the fingertip or moves the wrong way, turn it off
+      and say which way it was off; the mapping is one line to fix.
 
 ## Results
 
