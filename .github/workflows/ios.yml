@@ -14,6 +14,7 @@ concurrency:
 jobs:
   core-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # Official Swift image, matching the Swift 6.3.3 inside Xcode 26.6 (§2).
     container: swift:6.3
     steps:
@@ -43,6 +44,8 @@ jobs:
   ios-ipa:
     needs: core-tests
     runs-on: macos-26-intel
+    # A normal run takes about 11 minutes; a stalled runner otherwise holds the job for 6 hours.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 26.6
@@ -60,6 +63,7 @@ jobs:
       # The same tests under Xcode's own Swift. In this job, not its own, because GitHub's Mac
       # runners are scarce: a job that waits 15 minutes for one is cancelled.
       - name: Core tests under Xcode's Swift
+        timeout-minutes: 10
         run: swift test --package-path Core
       - name: Generate the Xcode project
         run: |
