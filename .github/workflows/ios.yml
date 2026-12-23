@@ -23,25 +23,10 @@ jobs:
       - name: Core tests
         run: swift test --package-path Core
 
-  # Records the Xcode and Swift versions on the build runner (§2, U) and runs the
-  # Core tests under that Swift, so a language feature it rejects fails here.
-  xcode-swift:
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      - name: Xcode and Swift versions
-        run: |
-          sudo xcode-select -s /Applications/Xcode_26.6.app
-          xcodebuild -version
-          swift --version
-          ls /Applications | grep -i xcode
-      - name: Core tests under Xcode's Swift
-        run: swift test --package-path Core
-
   # Unsigned .ipa for Sideloadly (§2.1). No package cache yet: there is no remote
   # package to cache until MediaPipe arrives in step 0f.
   ios-ipa:
-    needs: [core-tests, xcode-swift]
+    needs: core-tests
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +34,11 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_26.6.app
           xcodebuild -version
+          swift --version
+      # The same tests under Xcode's own Swift. In this job, not its own, because GitHub's Mac
+      # runners are scarce: a job that waits 15 minutes for one is cancelled.
+      - name: Core tests under Xcode's Swift
+        run: swift test --package-path Core
       - name: Generate the Xcode project
         run: |
           brew install xcodegen

@@ -66,9 +66,9 @@ Nothing is copied from games or films. Every file in `App/Resources/Audio/` gets
 | Source | Licence | Use it for |
 |---|---|---|
 | `tools/make_audio.py` (ours) | None needed | UI sounds, stings, ticks, the ambience, and layers under everything |
-| Kenney audio packs (kenney.nl: "Impact Sounds", "Interface Sounds", "UI Audio") | CC0 (public domain) | Wooden knocks, impacts, clicks |
-| Freesound.org, filtered to **CC0** only | CC0 | Real revolver hammer clicks, ricochets, wood target hits, desert wind |
-| Sonniss "#GameAudioGDC" bundles | Royalty-free, commercial use, no attribution; raw files may not be redistributed on their own | Gunshot bodies and tails, if the synthesised ones sound thin |
+| Kenney packs: Impact Sounds (130 files), Interface Sounds (100), Particle Pack (80 images), Smoke Particles (kenney.nl/assets) | CC0 on the pack pages (checked 2026-12-23; Smoke Particles' page not read) | Wooden knocks, impacts, clicks; smoke and spark shapes |
+| Freesound, **CC0 only**. Listed as CC0 on 2026-12-23: 402790 "Cocking a revolver" (acidsnowflake), 111676 "revolvercock1" (Dredile), 540065 "Weapon_Revolver_Hammer_Mono" (Nox_Sound), 148840 "ricochet" (cedarstudios) | CC0; confirm on each page when downloading | Hammer cock, cylinder clicks, ricochet |
+| Sonniss "#GameAudioGDC" bundles | **Not used.** Free in finished games, but the raw files appear not to be redistributable, and this repo is public, so committing them would publish them | — |
 | Recorded by the user | Own | A real finger snap or tongue click layered into the shot for character (U: optional) |
 
 Downloads need the user's go-ahead per file; the plan lists candidates, the user picks.
