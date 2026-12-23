@@ -59,6 +59,7 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private let lock = NSLock()
     private var viewAspect: Float = 390.0 / 844.0
     private var lastHandTime = -Double.infinity
+    private var latestCamera: CameraInfo?
     private var handBusy = false
     private var bodyBusy = false
     private var lastBodyTime = 0.0
@@ -138,6 +139,13 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         lock.unlock()
     }
 
+    /// Intrinsics and image size of the newest camera frame, for the room-space aim.
+    func currentCamera() -> CameraInfo? {
+        lock.lock()
+        defer { lock.unlock() }
+        return latestCamera
+    }
+
     func currentViewAspect() -> Float {
         lock.lock()
         defer { lock.unlock() }
@@ -168,6 +176,7 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         }
 
         lock.lock()
+        latestCamera = camera
         let aspect = viewAspect
         let playing = mode == .play
         // Every frame while the gun is up (docs/FEEL.md §2.2); otherwise 30 Hz by time.

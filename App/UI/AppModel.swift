@@ -105,7 +105,7 @@ final class AppModel: ObservableObject {
         Log.event("fonts_loaded", fonts)
 
         range.onRoundOver = { [weak self] in self?.send(.roundEnded) }
-        gun.onShotFired = { [weak self] aim in self?.range.handleShot(aim: aim) }
+        gun.onShotFired = { [weak self] aim, ray in self?.range.handleShot(aim: aim, ray: ray) }
 
         gun.pipeline.setBarcodeHandler { [weak self] payloads in
             Task { @MainActor in self?.handleScanned(payloads) }
