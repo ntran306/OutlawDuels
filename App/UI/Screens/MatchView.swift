@@ -21,6 +21,8 @@ struct MatchView: View {
     @State private var pipShake: CGFloat = 0
     @State private var hpPop: CGFloat = 1
     @State private var hits: [HitFx] = []
+    /// The hit whose bullseye stamp is showing; at most one at a time.
+    @State private var stampId: Int?
 
     private let colorIndex = 0
     /// Until multiplayer assigns colours, everyone seen is drawn in colour 1 (orange).
@@ -45,9 +47,17 @@ struct MatchView: View {
                         .tracking(13 * 0.20)
                         .foregroundStyle(Theme.hudWhite)
                         .hudShadow()
-                        .opacity(gun.shotCount == 0 ? 1 : 0)
-                        .animation(.easeOut(duration: 0.15), value: gun.shotCount == 0)
+                        .opacity(range.waiting && gun.hint == nil ? 1 : 0)
+                        .animation(.easeOut(duration: 0.15), value: range.waiting && gun.hint == nil)
                         .position(x: geo.size.width / 2, y: geo.size.height * 0.16)
+                }
+                .allowsHitTesting(false)
+            }
+            if let stampId {
+                GeometryReader { geo in
+                    BullseyeStamp()
+                        .id(stampId)
+                        .position(x: geo.size.width / 2, y: geo.size.height * 0.27)
                 }
                 .allowsHitTesting(false)
             }
@@ -67,14 +77,26 @@ struct MatchView: View {
                 .padding(.top, 12)
         }
         .overlay(alignment: .top) {
-            if range.active {
-                Text(range.waiting ? "\(Int(model.dev.tuning.rangeRoundS)) S   SCORE \(range.score)" : "\(range.secondsLeft) S   SCORE \(range.score)")
-                    .font(Theme.hudNumber)
-                    .foregroundStyle(range.secondsLeft <= 10 && !range.waiting ? Theme.sun : Theme.hudWhite)
-                    .hudShadow()
-                    .padding(.top, 18)
-                    .accessibilityLabel("\(range.secondsLeft) seconds left, score \(range.score)")
+            // Below the health block and the menu button, so nothing overlaps at any width.
+            VStack(spacing: 8) {
+                if range.active {
+                    HStack(spacing: 10) {
+                        Text("\(roundSeconds) S   SCORE \(range.score)")
+                            .font(Theme.hudNumber)
+                            .foregroundStyle(range.secondsLeft <= 10 && !range.waiting ? Theme.sun : Theme.hudWhite)
+                            .hudShadow()
+                            .accessibilityLabel("\(roundSeconds) seconds left, score \(range.score)")
+                        if range.streak >= 2 {
+                            StreakBadge(streak: range.streak).id(range.streak)
+                        }
+                    }
+                    .frame(height: 24)
+                }
+                hintLine
             }
+            .padding(.top, 64)
+            .animation(.easeOut(duration: 0.2), value: gun.hint)
+            .allowsHitTesting(false)
         }
         .overlay(alignment: .topTrailing) {
             Button {
@@ -108,6 +130,13 @@ struct MatchView: View {
                     Button("HIT ME") { vitals.takeGunHit() }
                         .buttonStyle(ThemeButtonStyle(kind: .secondary))
                         .frame(width: 120)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(trackingLine)
+                        Text(measuresLine)
+                    }
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.hudWhite)
+                    .hudShadow()
                 }
                 .padding(.leading, 12)
                 .padding(.bottom, 72)
@@ -127,9 +156,11 @@ struct MatchView: View {
             let fx = HitFx(id: count, point: gun.lastShotAim, points: range.lastHitPoints, bull: range.lastHitWasBull)
             hits.append(fx)
             if hits.count > maxShotEffects { hits.removeFirst(hits.count - maxShotEffects) }
+            if fx.bull { stampId = fx.id }
             Task {
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 hits.removeAll { $0.id == fx.id }
+                if stampId == fx.id { stampId = nil }
             }
         }
         .onChange(of: gun.dryCount) { _, _ in
@@ -311,30 +342,41 @@ struct MatchView: View {
                     .foregroundStyle(Theme.hudWhite)
                     .scaleEffect(hpPop, anchor: .leading)
             }
-            HStack(spacing: 5) {
-                ForEach(0..<gun.magazineSize, id: \.self) { index in
-                    if index < gun.rounds {
-                        Circle().fill(Theme.hudWhite).frame(width: 9, height: 9)
-                    } else {
-                        Circle().strokeBorder(Theme.hudWhite, lineWidth: 1.5).frame(width: 9, height: 9)
-                    }
-                }
-            }
+            CylinderView(size: gun.magazineSize, rounds: gun.rounds)
             .modifier(ShakeEffect(amplitude: reduceMotion ? 0 : 3, cycles: 2, progress: pipShake))
             .padding(.leading, 20)
-
-            if model.debugOverlay {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(trackingLine)
-                    Text(measuresLine)
-                }
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(Theme.hudWhite)
-            }
         }
         .hudShadow()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Health \(hp), rounds \(gun.rounds)")
+    }
+
+    /// docs/FEEL.md §5: one line under the round HUD.
+    @ViewBuilder private var hintLine: some View {
+        if let hint = gun.hint {
+            Text(Self.text(for: hint))
+                .font(Theme.caption)
+                .tracking(13 * 0.12)
+                .foregroundStyle(Theme.cream)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, Theme.s4)
+                .frame(minHeight: 36)
+                .background(Theme.night.opacity(0.5), in: Capsule())
+                .transition(.opacity)
+        }
+    }
+
+    private static func text(for hint: GunHint) -> String {
+        switch hint {
+        case .reload: return "HIDE YOUR HAND TO RELOAD"
+        case .showHand: return "HOLD YOUR HAND IN FRONT OF THE CAMERA"
+        case .makeGun: return "MAKE A FINGER GUN, THUMB UP"
+        case .dropThumb: return "DROP YOUR THUMB TO FIRE"
+        }
+    }
+
+    private var roundSeconds: Int {
+        range.waiting ? Int(model.dev.tuning.rangeRoundS) : range.secondsLeft
     }
 
     private var trackingLine: String {
@@ -344,7 +386,7 @@ struct MatchView: View {
         case .cocked: state = "cocked"
         case .fired: state = "fired"
         }
-        return "hand \(Int(gun.handRateHz.rounded())) Hz  \(state)  people \(gun.sightings.count)"
+        return "hand \(Int(gun.handRateHz.rounded())) Hz  \(state)  lat \(Int(gun.lastLatencyMs.rounded())) ms"
     }
 
     private var measuresLine: String {

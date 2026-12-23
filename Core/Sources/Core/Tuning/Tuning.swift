@@ -73,7 +73,13 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var gunMinRefireMs: Double = 150
     public var gunShapeLostFrames: Int = 6
     public var gunHandLostMs: Double = 300
-    public var gunAimHistory: Int = 15
+    /// 30 samples cover the 250 ms lookback at 60 Hz (15 at 30 Hz in FletchFlow).
+    public var gunAimHistory: Int = 30
+    /// Fast pull (docs/FEEL.md §2.2): fire on one frame when the trigger fell by at least
+    /// this since the previous frame. 9 = off, until recordings show it is safe; try 0.20.
+    public var gunFastPullDrop: Double = 9
+    /// Track the hand on every camera frame while the gun is up (docs/FEEL.md §2.2).
+    public var handFullRateWhenArmed: Bool = true
     public var gunAimLookbackMaxMs: Double = 250
 
     /// Minimum Vision confidence for the wrist, index finger and middle MCP (§1B.7 uses the same 0.3).
@@ -116,6 +122,9 @@ public struct Tuning: Codable, Sendable, Equatable {
 
     // §1B.7 camera-based correction
     public var bodyPoseHz: Double = 10
+    /// Body detection in the Practice Range, where nobody else plays (§1B.7: off). Set
+    /// true to test player detection there.
+    public var bodyPoseInPractice: Bool = false
     public var bodyPoseMaxRangeM: Double = 12
     public var bodyJointMinConf: Double = 0.3
     public var assocGateDeg: Double = 15

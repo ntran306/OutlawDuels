@@ -19,7 +19,7 @@ private struct PixelBufferBox: @unchecked Sendable {
     let buffer: CVPixelBuffer
 }
 
-/// Runs Apple Vision on the AR camera frames: one hand at up to 30 Hz and
+/// Runs Apple Vision on the AR camera frames: one hand at 30 Hz, or every frame while the gun is up, and
 /// body poses at 10 Hz (PLAN.md §1B.5, §1B.7 `BODY_POSE_HZ`). A frame is skipped, never
 /// queued, while the previous result of that detector has not returned.
 ///
@@ -69,6 +69,8 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private var onRecord: RecordCallback?
     /// `Tuning.handJointMinConf`: the confidence rule of `VisionHandRecord.sample`.
     private var handMinConfidence: Float = 0.3
+    private var handFullRate = false
+    private var bodyEnabled = false
     private var onHand: HandResultHandler?
     private var onBodies: BodyCallback?
 
@@ -107,6 +109,20 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     func setRecordHandler(_ handler: RecordCallback?) {
         lock.lock()
         onRecord = handler
+        lock.unlock()
+    }
+
+    /// Hand detection on every camera frame (60 Hz) instead of every 2nd (docs/FEEL.md §2.2).
+    func setHandFullRate(_ on: Bool) {
+        lock.lock()
+        handFullRate = on
+        lock.unlock()
+    }
+
+    /// Body detection runs only when another player may be on screen (PLAN.md §1B.7).
+    func setBodyEnabled(_ on: Bool) {
+        lock.lock()
+        bodyEnabled = on
         lock.unlock()
     }
 
@@ -154,12 +170,13 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         lock.lock()
         let aspect = viewAspect
         let playing = mode == .play
-        let runHand = playing && !handBusy && time - lastHandTime >= Self.handIntervalSec
+        // Every frame while the gun is up (docs/FEEL.md §2.2); otherwise 30 Hz by time.
+        let runHand = playing && !handBusy && (handFullRate || time - lastHandTime >= Self.handIntervalSec)
         if runHand {
             handBusy = true
             lastHandTime = time
         }
-        let runBody = playing && !bodyBusy && time - lastBodyTime >= Self.bodyIntervalSec
+        let runBody = playing && bodyEnabled && !bodyBusy && time - lastBodyTime >= Self.bodyIntervalSec
         if runBody {
             bodyBusy = true
             lastBodyTime = time

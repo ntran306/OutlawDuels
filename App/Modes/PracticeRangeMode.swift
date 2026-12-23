@@ -16,6 +16,8 @@ final class PracticeRangeMode: ObservableObject {
     @Published private(set) var shots = 0
     @Published private(set) var hits = 0
     @Published private(set) var bulls = 0
+    @Published private(set) var streak = 0
+    @Published private(set) var bestStreak = 0
     /// Running number of target hits; a change draws the hit marker and points.
     @Published private(set) var hitCount = 0
     @Published private(set) var lastHitPoints = 0
@@ -187,5 +189,7 @@ final class PracticeRangeMode: ObservableObject {
         shots = round.shots
         hits = round.hits
         bulls = round.bulls
+        streak = round.streak
+        bestStreak = round.bestStreak
     }
 }

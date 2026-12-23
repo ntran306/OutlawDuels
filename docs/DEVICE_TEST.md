@@ -67,6 +67,9 @@ asks for one. Send the results back in a chat, or paste them under "Results" at 
 - [ ] Six shots empty the magazine; a dry click after. Taking the hand out of view for
       ~0.3 s reloads.
 - [ ] Fire as fast as you can for 10 s: fps stays >= 55? ______
+- [ ] Feel pass 1 (`docs/FEEL.md` §2.3): the ammo shows as a turning revolver cylinder.
+      Over 50 shots, the `shot` log lines' `latMs` p95 ______ ms (target <= 60). With the gun
+      up, `hand __ Hz` reads near 60 and render stays >= 55 fps.
 - [ ] HIT ME (debug): red edge pulse on each tap; 14 taps take HP from 100 to 0; the red
       is noticeable but not alarming. Nothing red left 0.5 s after a hit at full health.
 

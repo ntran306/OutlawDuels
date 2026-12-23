@@ -130,7 +130,7 @@ no plates.
 | Own colour | 12 pt from left safe edge, 12 pt below top safe edge | Disc 12 pt in the player's colour |
 | HP bar | 8 pt right of the disc, vertically centred on it | Track 120 x 6 pt, radius 3, white 35 %; fill `sun`, `danger` at HP <= 25; width change animates 200 ms ease-out |
 | HP number | 8 pt right of the bar | `hudNumber`, white |
-| Ammunition | 10 pt below the bar, left-aligned with the bar | Six discs 9 pt, gap 5 pt; loaded = white fill; spent = 1.5 pt white ring. Bow: "∞" in `hudNumber` |
+| Ammunition | 10 pt below the bar, left-aligned with the bar | **Replaced 2026-12-23 by the revolver cylinder of `docs/FEEL.md` §4.** Before: six discs 9 pt, gap 5 pt; loaded = white fill; spent = 1.5 pt white ring. Bow: "∞" in `hudNumber` |
 | Menu | Top right, 44 x 44 pt hit area, 8 pt from edges | Three bars 20 x 2.5 pt, gap 5, white; no background |
 | Self view | Bottom right, 90 x 120 pt, radius 8, 12 pt from edges | As `PLAN.md` §1A.5; `night` 45 % fill until F5 decides |
 | Reticle | Aim point | White dot 6 pt with 1.5 pt `night` 55 % ring |
@@ -153,7 +153,7 @@ HUD micro-animations (each one view, opacity/scale/offset only):
 |---|---|
 | Target | RealityKit, unlit, no textures: flat discs facing the player, from the edge in: `night` rim to 1.06 of the radius, `cream` to 1.0, `sun` to 0.60, `ember` bull to 0.28 (the score rings of `PLAN.md` §13.1); 2 mm between layers. A `night` post 0.04 m wide runs from the disc to the floor |
 | Spawn / hit | Scale 0.01 -> 1 in 150 ms ease-out; on a hit, 1 -> 0.01 in 120 ms ease-in, then removed; the next one appears 0.8 s later |
-| Round HUD | Top centre, 18 pt below the top edge, `hudNumber`, white with the HUD shadow: "42 S   SCORE 120"; the time turns `sun` in the last 10 s. Before the clock starts it shows the full round length |
+| Round HUD | Top centre, 64 pt below the top safe edge (it overlapped the HP number at 18), `hudNumber`, white with the HUD shadow: "42 S   SCORE 120"; the time turns `sun` in the last 10 s. Before the clock starts it shows the full round length |
 | Hit feedback | The §5.1 hit marker at the shot, and "+10" / "+5" / "+2" in Alfa Slab (26 pt, 32 pt and `sun` on a bull, `cream` otherwise, 1.5 pt `night` outline) 30 pt above it, rising 24 pt and fading over 600 ms; Reduce Motion: no rise |
 | Results | As §4 `results`: "ROUND OVER", the score in Alfa Slab 72 counting up over 600 ms, "NEW BEST" in `sun` or "BEST n", rows SHOTS / HITS / ACCURACY, Again and Menu; `sting_results` plays |
 

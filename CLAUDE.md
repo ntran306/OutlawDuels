@@ -47,6 +47,12 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   and the §13.1 round in `Core`; RealityKit targets, round HUD, results and best score in
   the app. Shot rays use the current camera pose (interim until the §1B.2 room-space aim).
   A networking-core session was proposed as a card (Core/Net, Core/Match only).
+- Feel pass 1 (2026-12-23, `docs/FEEL.md`, not run on a device (U)): 60 Hz hand tracking
+  while the gun is up, `latMs` logged per shot, revolver cylinder HUD, streaks, bullseye
+  stamp, live hints (`HintEngine` in `Core`). Fast-pull firing exists but is off until
+  recordings show no false shots. Body detection is off in the Practice Range
+  (`bodyPoseInPractice`). Sound pass, networking core and room-space aim were proposed as
+  parallel sessions; file ownership is in `docs/FEEL.md` §7.
 - Recorder, step 0e (2026-11-26, not run on a device (U)): debug controls on the match
   screen record the seven `PLAN.md` §19.5 recordings to `Documents/telemetry/` and send them
   to the dev server; `swift run --package-path Core odreplay build/device` replays them
