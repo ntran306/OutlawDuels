@@ -192,10 +192,11 @@ private func close(_ a: Vec2, _ b: Vec2, _ tol: Float = 1e-4) -> Bool { (a - b).
 
     @Test func historyKeepsAtMostTheConfiguredCount() {
         var aim = RoomAimFilter()
-        for k in 0..<40 {
+        for k in 0..<100 {
             aim.update(direction: Vec3(0, 0, -1), cameraPose: .identity, timeSec: Double(k) / 30, trigger: 0.6)
         }
-        #expect(aim.history.count == 15)
+        #expect(aim.config.history == Tuning().gunAimHistory)
+        #expect(aim.history.count == aim.config.history)
     }
 
     @Test func configComesFromTuning() {
@@ -205,7 +206,7 @@ private func close(_ a: Vec2, _ b: Vec2, _ tol: Float = 1e-4) -> Bool { (a - b).
         let c = RoomAimConfig(tuning: t)
         #expect(c.sigmaZRad == 0.01)
         #expect(abs(c.reticlePredictMaxSec - 0.04) < 1e-12)
-        #expect(RoomAimConfig(tuning: Tuning()).history == RoomAimConfig().history)
+        #expect(RoomAimConfig(tuning: Tuning()) == RoomAimConfig())
     }
 }
 

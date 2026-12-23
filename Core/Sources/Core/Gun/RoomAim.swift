@@ -126,18 +126,21 @@ public struct PortraitCamera: Sendable, Equatable {
 
 /// Constants of §1B.2 and the lookback rule of §7.3.
 public struct RoomAimConfig: Sendable, Equatable {
-    public var sigmaZRad = 0.004
-    public var sigmaARadS2 = 12.0
-    public var v0RadS = 1.5
-    public var gateSigma = 5.0
-    public var gateMaxSkips = 3
-    public var reticlePredictMaxSec = 0.080
-    public var history = 15
-    public var lookbackMaxSec = 0.250
-    public var triggerReset: Float = 0.42
-    public var triggerGlitch: Float = 2.0
+    public var sigmaZRad: Double
+    public var sigmaARadS2: Double
+    public var v0RadS: Double
+    public var gateSigma: Double
+    public var gateMaxSkips: Int
+    public var reticlePredictMaxSec: Double
+    public var history: Int
+    public var lookbackMaxSec: Double
+    public var triggerReset: Float
+    public var triggerGlitch: Float
 
-    public init() {}
+    /// The built-in `Tuning` defaults, so the two never drift apart.
+    public init() {
+        self.init(tuning: Tuning())
+    }
 
     /// The live-tunable values (`Tuning` keys `aim...`, `reticlePredictMaxMs`, `gate...`,
     /// `gunAim...`, `gunTriggerReset`, `gunTriggerGlitch`).
