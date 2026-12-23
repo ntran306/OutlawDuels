@@ -595,7 +595,7 @@ needs a privacy policy URL and privacy labels in addition to this screen.
 | CocoaPods | Not used (§1B.1 #8) | Fallback only, if the MediaPipe Swift package fails to build. |
 | XcodeGen | 2.46.0 on the runner (`brew install xcodegen`, **verified 2026-11-14**) | `project.yml` generates `OutlawDuels.xcodeproj` on the runner, because no Xcode project can be authored on Windows. The generated project is not committed. |
 | Test framework | Swift Testing (`import Testing`) in `Core/Tests/CoreTests/` | Swift Testing is present in the Windows toolchain (verified 2026-11-14, library version 6.4.2). |
-| Windows toolchain | Swift 6.4.2 for Windows (installed 2026-11-14 with `winget`, id `Swift.Toolchain`), with Visual Studio 2022 Community 17.14 ("Desktop development with C++") and Windows SDK 10.0.26100 | **Verified 2026-11-14** on a throwaway package: `swift test` builds and runs a Swift Testing test; an edit-build-test cycle took 7 s. The laptop's Swift (6.4.2) is newer than the one in Xcode 26.6 (6.3.3), so `Core` must use only language features both accept; the Linux CI job uses the `swift:6.3` container and the `xcode-swift` job runs the `Core` tests under Xcode's own Swift to catch that. |
+| Windows toolchain | Swift 6.4.2 for Windows (installed 2026-11-14 with `winget`, id `Swift.Toolchain`), with Visual Studio 2022 Community 17.14 ("Desktop development with C++") and Windows SDK 10.0.26100 | **Verified 2026-11-14** on a throwaway package: `swift test` builds and runs a Swift Testing test; an edit-build-test cycle took 7 s. The laptop's Swift (6.4.2) is newer than the one in Xcode 26.6 (6.3.3), so `Core` must use only language features both accept; the Linux CI job uses the `swift:6.3` container and the `ios-ipa` job runs the `Core` tests under Xcode's own Swift to catch that. |
 | QR | Encode with CoreImage `CIQRCodeGenerator`; decode with Vision `VNDetectBarcodesRequest` | Replaces ZXing.Net. |
 | Orientation | Portrait, locked | (T) one hand holds the phone, the other makes the gun. |
 | Frame rate | `ARView` at 60 fps (`preferredFramesPerSecond = 60`) | |
@@ -613,7 +613,7 @@ push to `main` and on manual dispatch.
 | Job | Runner | Steps | Expected time |
 |---|---|---|---|
 | 1 `core-tests` | `ubuntu-latest`, container `swift:6.3` | `swift test --package-path Core` | 45 s measured 2026-11-14 |
-| 1b `xcode-swift` | `macos-26` | Print `xcodebuild -version` and `swift --version`; `swift test --package-path Core` under Xcode's Swift | 34 s measured 2026-11-14 |
+| (1b) | — | Folded into job 2 on 2026-12-23: it runs the `Core` tests under Xcode's Swift before the archive. One Mac runner per push instead of two, because GitHub cancels a job that waits 15 min for one (seen 2026-12-23) |
 | 2 `ios-ipa` (needs 1) | `macos-26` | Select Xcode 26.x; `brew install xcodegen`; `xcodegen generate`; `xcodebuild archive -project OutlawDuels.xcodeproj -scheme OutlawDuels -destination 'generic/platform=iOS' -archivePath build/OutlawDuels.xcarchive CODE_SIGNING_ALLOWED=NO`; copy the `.app` from the archive into `Payload/` and `zip -r OutlawDuels.ipa Payload`; upload artifact `OutlawDuels-ipa` (retention 7 days (T)) | 1 min 24 s measured 2026-11-14 with no third-party package (run 43635433749; push to artifact 2 min 22 s, `.ipa` 24 kB) |
 
 Swift package checkouts and build products are cached with `actions/cache`, keyed on
