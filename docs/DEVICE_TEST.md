@@ -23,7 +23,8 @@ asks for one. Send the results back in a chat, or paste them under "Results" at 
       Developer Mode on. The app opens.
 - [ ] Launch animation plays and lands on the menu. Fonts are the slab and condensed
       faces, not the system font.
-- [ ] Settings > DEV SERVER: enter the laptop address. Within ~5 s the laptop's
+- [ ] Settings > DEV SERVER: enter the laptop address (`192.168.1.20` is enough; the app
+      adds `http://` and port 8765). Within ~5 s the laptop's
       `build/device/` starts getting log uploads. Allow Local Network when asked.
 - [ ] Three-finger tap shows the log overlay. Find and note:
   - `fonts_loaded`: all 3 names present? ______
@@ -35,6 +36,8 @@ asks for one. Send the results back in a chat, or paste them under "Results" at 
 - [ ] Start Practice: allow Camera. The rear camera shows; no black picture.
 - [ ] Debug readout: render fps ______ (target >= 55), min fps ______.
 - [ ] Hold the finger gun in view: `hand __ Hz` ______ (target >= 25).
+- [ ] Press Home mid-practice, wait 5 s, come back: no crash, haptics still buzz on a
+      shot (a crash here was fixed before this build).
 - [ ] Leave it running 10 min with the hand in view. Phone gets warm but the game keeps
       running; fps after 10 min ______. If iOS dims the screen or warns about heat, note
       the minute: ______ (target: no "serious" thermal state in 10 min).

@@ -22,6 +22,18 @@ jobs:
         run: swift --version
       - name: Core tests
         run: swift test --package-path Core
+      # Smoke test of the laptop replay tool (PLAN.md §1B.6) on a three-line recording.
+      - name: odreplay smoke test
+        run: |
+          mkdir -p build/smoke
+          printf '%s\n' \
+            '{"v":1,"intrinsics":[1500,1500,960,720],"imageSize":[1920,1440],"device":"ci","label":"smoke"}' \
+            '{"t":100.0,"cam":[0,0,0,0,0,0,1],"vis":null,"track":2}' \
+            '{"t":100.0333,"cam":[0,0,0,0,0,0,1],"vis":null,"track":2}' \
+            > build/smoke/rec_1_smoke.jsonl
+          swift run --package-path Core odreplay --tuning tools/tuning.json build/smoke | tee build/smoke/out.txt
+          grep -q 'rec_1_smoke.jsonl' build/smoke/out.txt
+          ! grep -q 'unreadable' build/smoke/out.txt
 
   # Records the Xcode and Swift versions on the build runner (§2, U) and runs the
   # Core tests under that Swift, so a language feature it rejects fails here.

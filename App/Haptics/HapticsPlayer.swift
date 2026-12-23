@@ -19,13 +19,16 @@ final class HapticsPlayer {
             let engine = try CHHapticEngine()
             engine.playsHapticsOnly = true
             engine.isAutoShutdownEnabled = false
-            engine.stoppedHandler = { [weak self] reason in
+            // CoreHaptics calls these on its own queue. `@Sendable` keeps them from inheriting
+            // this class's main-actor isolation, which Swift 6 checks at run time (a crash
+            // when the app goes to the background and the engine stops).
+            engine.stoppedHandler = { @Sendable [weak self] reason in
                 Task { @MainActor in
                     self?.needsStart = true
                     Log.event("haptics_stopped", ["reason": Double(reason.rawValue)])
                 }
             }
-            engine.resetHandler = { [weak self] in
+            engine.resetHandler = { @Sendable [weak self] in
                 Task { @MainActor in self?.rebuild() }
             }
             self.engine = engine
