@@ -1,8 +1,9 @@
-"""Synthesises every OutlawDuels sound (docs/GUI.md section 8).
+"""Synthesises every OutlawDuels sound (docs/GUI.md section 8, docs/FEEL.md section 3).
 
 Python standard library only, fixed seeds, so two runs give byte-identical files.
 Nothing is sampled from a recording. Output: mono 44,100 Hz 16-bit WAV under
-App/Resources/Audio/.
+App/Resources/Audio/. Sounds that repeat in play have numbered variants (shot_1.wav ...);
+AudioPlayer.swift picks one at random, so its variant counts must match the ones here.
 
     python tools/make_audio.py           # write all files
     python tools/make_audio.py --check   # write, then verify length and peak against the spec
@@ -129,6 +130,13 @@ def normalise(x, peak_db):
     return [v * g for v in x]
 
 
+def at_rms(x, rms_db, window_s):
+    """Scale so the RMS of the first window_s seconds is rms_db (0 = full scale)."""
+    head = x[:int(window_s * SR)]
+    g = db(rms_db) / math.sqrt(sum(v * v for v in head) / len(head))
+    return [v * g for v in x]
+
+
 def db(gain_db):
     return 10 ** (gain_db / 20.0)
 
@@ -157,6 +165,21 @@ def click(rng, lo, hi):
     return decay(bandpass(burst, lo, hi), 0.006)
 
 
+def saturate(x, drive):
+    """Soft clip. Adds the harmonics that make low sounds audible on a phone speaker."""
+    return [math.tanh(drive * v) for v in x]
+
+
+def ratchet_click(rng, lo=3000, hi=7000, ring=(4100, 5900), ring_tau=0.0035):
+    """One tooth of a revolver cylinder: a 1 ms noise tick plus two short metal modes."""
+    n = int(0.024 * SR)
+    burst = white(int(0.001 * SR), rng) + [0.0] * (n - int(0.001 * SR))
+    tick = normalise(bandpass(burst, lo, hi), 0.0)
+    modes = [(decay(sine(n, f * rng.uniform(0.97, 1.03)), ring_tau, attack_s=0.0003), g, 0.0)
+             for f, g in zip(ring, (0.40, 0.25))]
+    return mix((tick, 1.0, 0.0), *modes)
+
+
 def write(rel_path, samples):
     path = OUT / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -171,16 +194,104 @@ def write(rel_path, samples):
 
 # ---------- recipes (docs/GUI.md section 8) ----------
 
-def make_cock(rng):
+def make_draw_clicks(rng):
+    """The two light clicks under "DRAW"."""
     c1 = click(rng, 2000, 6000)
     c2 = click(rng, 2000, 6000)
     return mix((c1, 1.0, 0.0), (c2, db(3), 0.070))
 
 
+def make_shot(rng):
+    """Crack, body and tail (docs/FEEL.md section 3.2), 0.70 s."""
+    # Crack: 2 ms of noise at 2-8 kHz, the first thing the ear gets.
+    n = int(0.030 * SR)
+    burst = white(int(0.002 * SR), rng) + [0.0] * (n - int(0.002 * SR))
+    crack = normalise(decay(bandpass(burst, 2000, 8000), 0.006), 0.0)
+
+    # Body: a falling thump plus low-mid noise. Crack and body are clipped together, which
+    # makes them one punch and gives the thump harmonics a phone speaker can play.
+    n = int(0.30 * SR)
+    pitch = rng.uniform(0.92, 1.08)
+    sweep_n = int(0.12 * SR)
+    thump = decay(sweep(sweep_n, 180 * pitch, 60 * pitch), rng.uniform(0.045, 0.055), attack_s=0.001)
+    blast = decay(bandpass(white(n, rng), 200, 900), rng.uniform(0.040, 0.048), attack_s=0.001)
+    blast = at_rms(blast, -10, 0.040)
+    punch = saturate(mix((crack, db(rng.uniform(-1.0, 1.0)), 0.0), (thump, 0.45, 0.001),
+                         (blast, 1.0, 0.001)), 3.0)
+    punch = at_rms(punch, -7, 0.040)
+
+    # Tail: low-passed noise 14 dB under the punch, and one slap off the far wall about
+    # 120 ms later. Levels are RMS over the first 40 ms of each part.
+    wash = decay(biquad(white(int(0.69 * SR), rng), "lp", 1200), rng.uniform(0.200, 0.240), attack_s=0.012)
+    slap = decay(biquad(white(int(0.30 * SR), rng), "lp", 1200), rng.uniform(0.050, 0.070), attack_s=0.008)
+
+    out = mix((punch, 1.0, 0.0), (at_rms(wash, -21, 0.040), 1.0, 0.008),
+              (at_rms(slap, -21, 0.040), 1.0, rng.uniform(0.112, 0.128)))
+    return fit(out, 0.70, fade_s=0.080)
+
+
+def make_cylinder(rng):
+    """Cylinder ratchet: two 1 ms clicks 18 ms apart, the second one the stop dropping in."""
+    gap = 0.018 * rng.uniform(0.94, 1.06)
+    return mix((ratchet_click(rng), db(-3), 0.0), (ratchet_click(rng), 1.0, gap))
+
+
+def make_cock(rng):
+    """Hammer pulled back: a light click, then the sear catching with a 60 Hz thump."""
+    c1 = normalise(click(rng, 2000, 6000), 0.0)
+    c2 = normalise(click(rng, 1500, 5000), 0.0)
+    n = int(0.12 * SR)
+    f = 60 * rng.uniform(0.95, 1.05)
+    # 60 Hz alone is silent on a phone speaker; the 3f and 5f modes carry the weight there.
+    thump = mix((decay(sine(n, f), 0.030, attack_s=0.001), 0.9, 0.0),
+                (decay(sine(n, 3 * f), 0.018, attack_s=0.0005), 0.5, 0.0),
+                (decay(sine(n, 5.2 * f), 0.010, attack_s=0.0005), 0.35, 0.0))
+    at = 0.070 * rng.uniform(0.93, 1.07)
+    return mix((c1, db(-5), 0.0), (c2, 0.9, at), (thump, 0.8, at))
+
+
+def make_dry(rng):
+    """Hammer on an empty chamber: a click and a short hollow tube mode, no low end."""
+    n = int(0.05 * SR)
+    tube = decay(sine(n, 1150 * rng.uniform(0.94, 1.06)), 0.006, attack_s=0.0005)
+    return mix((normalise(click(rng, 1500, 4000), 0.0), 1.0, 0.0), (tube, 0.55, 0.001))
+
+
+def make_reload(rng):
+    """Six ratchet clicks over 240 ms (the HUD cylinder's spin), then the hammer."""
+    parts = []
+    for k in range(6):
+        onset = 0.048 * k + (rng.uniform(-0.004, 0.004) if 0 < k < 5 else 0.0)
+        parts.append((ratchet_click(rng), db(-7 + 0.6 * k), onset))
+    return mix(*parts, (normalise(make_cock(rng), 0.0), 1.0, 0.300))
+
+
+def make_hit_wood(rng):
+    """A plank being struck: 320 Hz knock with one upper wood mode, plus 1-3 kHz splinter noise."""
+    n = int(0.14 * SR)
+    f = 320 * rng.uniform(0.95, 1.05)
+    knock = mix((decay(sine(n, f), 0.022, attack_s=0.0005), 1.0, 0.0),
+                (decay(sine(n, f * rng.uniform(2.3, 2.6)), 0.010, attack_s=0.0005), 0.40, 0.0))
+    chip = normalise(decay(bandpass(white(n, rng), 1000, 3000), rng.uniform(0.007, 0.011)), 0.0)
+    return mix((knock, 1.0, 0.0), (chip, 0.7, 0.0))
+
+
+def make_ricochet(rng, f_start, f_end, vibrato_hz):
+    """The whine of a bullet leaving: a falling whistle with some air in it, after a stone tick."""
+    n = int(0.45 * SR)
+    whine = sweep(n, f_start, f_end, vibrato_hz=vibrato_hz, vibrato_depth=0.03)
+    air = biquad(white(n, rng), "lp", 60, q=0.7)
+    rough = normalise(air, 0.0)
+    whine = decay([w * (0.8 + 0.5 * r) for w, r in zip(whine, rough)], 0.150, attack_s=0.004)
+    hiss = normalise(decay(bandpass(white(n, rng), f_end, f_start), 0.080, attack_s=0.004), 0.0)
+    tick = normalise(click(rng, 2500, 7000), 0.0)
+    return mix((whine, 1.0, 0.004), (hiss, 0.22, 0.004), (tick, 0.7, 0.0))
+
+
 def make_hit(rng, seconds):
     n = int(seconds * SR)
-    thud = decay(biquad(white(n, rng), "lp", 600), 0.030)
-    body = decay(sine(n, 140), 0.050)
+    thud = normalise(decay(biquad(white(n, rng), "lp", 600 * rng.uniform(0.85, 1.15)), 0.030), -3)
+    body = decay(sine(n, 140 * rng.uniform(0.93, 1.07)), 0.050 * rng.uniform(0.9, 1.1))
     return mix((thud, 1.0, 0.0), (body, 0.9, 0.0))
 
 
@@ -194,27 +305,33 @@ def make_tap(rng, freq, seconds):
 def recipes():
     out = {}
 
-    rng = random.Random(101)
-    n = int(0.28 * SR)
-    crack = decay(bandpass(white(n, rng), 900, 5000), 0.045, attack_s=0.002)
-    boom = decay(sweep(n, 180, 60), 0.060)
-    shot = [max(-0.9, min(0.9, v)) for v in normalise(mix((crack, 1.0, 0.0), (boom, 0.9, 0.0)), 3.0)]
-    out["Sfx/shot.wav"] = (shot, 0.28, -1)
+    def variants(name, count, seed, make, seconds, peak_db):
+        """name_1.wav ... name_<count>.wav, each from its own seed."""
+        for k in range(1, count + 1):
+            out[f"Sfx/{name}_{k}.wav"] = (make(random.Random(seed + k)), seconds, peak_db)
 
-    n = int(0.45 * SR)
-    out["Sfx/ricochet.wav"] = (
-        decay(sweep(n, 2400, 900, vibrato_hz=14, vibrato_depth=0.03), 0.150, attack_s=0.002), 0.45, -6)
+    variants("shot", 4, 1010, make_shot, 0.70, -1)
+    variants("cylinder", 3, 1180, make_cylinder, 0.06, -6)
+    variants("cock", 3, 1050, make_cock, 0.20, -6)
+    variants("dry", 2, 1060, make_dry, 0.06, -9)
+    variants("reload", 2, 1190, make_reload, 0.50, -6)
+    variants("hit_wood", 3, 1200, make_hit_wood, 0.14, -3)
+    variants("hit", 3, 1030, lambda rng: make_hit(rng, 0.14), 0.14, -3)
 
-    out["Sfx/hit.wav"] = (make_hit(random.Random(103), 0.14), 0.14, -3)
+    def make_bull(rng):
+        n = int(0.50 * SR)
+        detune = rng.uniform(0.996, 1.004)
+        bell = mix((decay(sine(n, 1318 * detune), 0.180, attack_s=0.001), 0.6, 0.0),
+                   (decay(sine(n, 1976 * detune), rng.uniform(0.130, 0.180), attack_s=0.001), 0.4, 0.0))
+        return mix((make_hit_wood(rng), 1.0, 0.0), (bell, 0.8, 0.0))
 
-    rng = random.Random(104)
-    n = int(0.50 * SR)
-    bell = mix((decay(sine(n, 1318), 0.180), 0.6, 0.0), (decay(sine(n, 1976), 0.180), 0.4, 0.0))
-    out["Sfx/bull.wav"] = (mix((make_hit(rng, 0.14), 1.0, 0.0), (bell, 0.8, 0.0)), 0.50, -3)
+    variants("bull", 2, 1040, make_bull, 0.50, -3)
 
-    out["Sfx/cock.wav"] = (make_cock(random.Random(105)), 0.18, -6)
-
-    out["Sfx/dry.wav"] = (click(random.Random(106), 1500, 4000), 0.06, -9)
+    # Start Hz, end Hz, vibrato Hz: one falls far, one is lower and slower, one stays high.
+    ricochets = [(2400, 900, 14), (1900, 700, 11), (3000, 1500, 17)]
+    for k, (f_start, f_end, vibrato) in enumerate(ricochets, start=1):
+        out[f"Sfx/ricochet_{k}.wav"] = (
+            make_ricochet(random.Random(1020 + k), f_start, f_end, vibrato), 0.45, -6)
 
     rng = random.Random(107)
     n = int(0.22 * SR)
@@ -255,7 +372,7 @@ def recipes():
     rng = random.Random(113)
     n = int(0.35 * SR)
     out["Ui/count_draw.wav"] = (
-        mix((decay(sine(n, 990), 0.090, attack_s=0.001), 1.0, 0.0), (make_cock(rng), 0.8, 0.0)), 0.35, -3)
+        mix((decay(sine(n, 990), 0.090, attack_s=0.001), 1.0, 0.0), (make_draw_clicks(rng), 0.8, 0.0)), 0.35, -3)
 
     E2, B2, D3, E3, GS3, B3, E4, E5, FS5 = 82.41, 123.47, 146.83, 164.81, 207.65, 246.94, 329.63, 659.26, 739.99
 
