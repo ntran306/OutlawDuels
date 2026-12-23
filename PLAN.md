@@ -195,7 +195,7 @@ finger gun detection from recordings (Phase 1, §7); shot resolution and effects
 §1B.3); Practice Range with magazine and HUD (Phase 2); bot duel (Phase 3a, §1B.4);
 networking and frame alignment (Phase 3b).
 
-Written: **Feel, effects and latency** — `docs/FEEL.md` (2026-12-23): sound variants and sources, the revolver cylinder HUD, streaks, live hints, and a shot latency budget with a fast-pull trigger rule (target p95 <= 90 ms from thumb drop to flash and sound).
+Written: **Feel, effects and latency** — `docs/FEEL.md` (2026-12-23): sound variants and sources, the revolver cylinder HUD, streaks, live hints, and a shot latency budget (about 50–90 ms from thumb drop to flash and sound (U)) reached with 60 Hz hand tracking while the gun is up.
 
 Written: **GUI, theme, animations and audio** — `docs/GUI.md` (2026-11-16, "High Noon"
 direction chosen by the user; built before the remaining Phase 0 steps). Its audio list
@@ -926,7 +926,7 @@ Frame counts assume a 30 Hz tracker. At another rate use
 | `GUN_MIN_REFIRE_MS` | 150 | |
 | `GUN_SHAPE_LOST_FRAMES` | 6 | 200 |
 | `GUN_HAND_LOST_MS` | 300 | |
-| `GUN_AIM_HISTORY` | 15 samples | ~500 |
+| `GUN_AIM_HISTORY` | 30 samples (was 15) | 500 at 60 Hz; raised 2026-12-23 so the lookback window still fits (`docs/FEEL.md` §2.2) |
 | `GUN_AIM_LOOKBACK_MAX_MS` | 250 | |
 | `GUN_FINGER_MIN_M` | 0.04 | |
 

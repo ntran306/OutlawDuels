@@ -187,6 +187,18 @@ private let forwardRay = Ray(origin: .zero, direction: Vec3(0, 0, -1))
         #expect(r.hits == 0)
     }
 
+    @Test func aStreakCountsHitsInARowAndAMissEndsIt() {
+        var r = range()
+        r.startClock(at: 0)
+        for i in 1...3 {
+            _ = r.shoot(ray: ray(at: r.targets[0]), at: Double(i) * 0.1)
+            #expect(r.streak == i)
+        }
+        _ = r.shoot(ray: Ray(origin: Vec3(0, 1.4, 0), direction: Vec3(0, 1, 0)), at: 1)
+        #expect(r.streak == 0)
+        #expect(r.bestStreak == 3)
+    }
+
     @Test func withoutACountTheFirstShotStartsTheClockAndCounts() {
         var r = range()
         #expect(r.phase == .waiting)

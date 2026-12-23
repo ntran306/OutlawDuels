@@ -44,6 +44,7 @@ struct ResultsView: View {
                     row("SHOTS", "\(range.shots)", index: 0)
                     row("HITS", "\(range.hits)", index: 1)
                     row("ACCURACY", "\(accuracy) %", index: 2)
+                    row("BEST STREAK", "\(range.bestStreak)", index: 3)
                 }
                 .padding(.top, Theme.s4)
 

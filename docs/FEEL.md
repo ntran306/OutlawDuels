@@ -22,35 +22,37 @@ feel AI-generated; easy to learn and navigate; lower lag when shooting and being
 
 ### 2.1 Budget, from thumb drop to flash and sound (iPhone 12, estimates (U))
 
-| Stage | Now | Target | How |
+| Stage | Before | Now | How |
 |---|---|---|---|
-| Camera exposure and delivery | ~17 ms | same | ARKit at 60 fps |
-| Wait for a hand frame | 0–33 ms (every 2nd frame) | 0–17 ms while cocked | Hand tracking at 60 Hz while COCKED, 30 Hz otherwise (§2.2 #2) |
-| Vision hand pose | ~10–15 ms (U) | same | |
-| Trigger confirmation | 2 frames = 33–67 ms | 1 frame on a fast pull | Fast-pull rule (§2.2 #1) |
-| Main-actor hop and SwiftUI frame | 0–17 ms | same | |
-| Audio output buffer | ~23 ms (iOS default) | ~6 ms | `preferredIOBufferDuration` 0.005 s (§2.2 #3) |
-| **Total, typical** | **~120–170 ms** | **<= 90 ms p95** | |
+| Camera exposure and delivery | ~17 ms | ~17 ms | ARKit at 60 fps |
+| Wait for the next hand frame | 0–33 ms | 0–17 ms | Hand tracking at 60 Hz while the gun is up (§2.2 #1) |
+| Vision hand pose | ~10–15 ms | ~10–15 ms | |
+| Confirmation: the 2nd pulled frame | 33 ms | 17 ms | Same rule, frames twice as close |
+| Main-actor hop and drawing | 0–17 ms | 0–17 ms | |
+| Audio output buffer | ~23 ms | ~23 ms, then ~6 ms | 5 ms IO buffer (§2.2 #3, sound pass) |
+| **Total** | **~85–140 ms** | **~50–90 ms** once #3 is in | |
 
-Every shot logs `latMs` = `systemUptime` at the shot minus the `ARFrame.timestamp` of the
-frame that fired it, so the real numbers come from the first device session.
+Every shot logs `latMs`: `systemUptime` when the shot leaves minus the `ARFrame.timestamp`
+of the **first** pulled frame, so it includes Vision and the confirmation but not the wait
+for that frame, drawing or audio. The debug line on the match screen shows it as `lat`.
 
 ### 2.2 Changes
 
-| # | Change | Rule | Where |
+| # | Change | Rule | State |
 |---|---|---|---|
-| 1 | Fast pull | In COCKED, a single frame fires when `trigger <= GUN_TRIGGER_PULL` **and** the trigger fell by >= `gunFastPullDrop` 0.20 (T) since the previous tracked frame. The slow path (2 frames) stays. `gunFastPullDrop` >= 9 turns it off | `Core` `GunTrigger`, tested |
-| 2 | 60 Hz hand tracking while cocked | Run Vision on every camera frame while the gun is COCKED or FIRED, every 2nd frame otherwise; drops back to 30 Hz at `thermalState` `.serious` (`PLAN.md` §1B.5 heat ladder) | `App/Hands/VisionPipeline.swift` |
-| 3 | Low-latency audio | `AVAudioSession.setPreferredIOBufferDuration(0.005)`; all shot sounds preloaded (already) | `App/Audio/AudioPlayer.swift` |
-| 4 | Feedback before confirmation | Muzzle flash, sound and haptic fire on the local shot; the hit marker in multiplayer shows on the shooter's own hit decision (`PLAN.md` §8), not after the host's reply. If the host rejects it (rare), nothing is undone visually; only damage and score wait for the host | Phase 3 |
-| 5 | Shots and hits on both paths | `ShotMsg` and `HitMsg` are sent on UDP **and** TCP; the receiver applies the first copy and drops the second by `shotId`. A lost or delayed TCP segment no longer delays a hit on Wi-Fi | `Core/Net`, Phase 3 |
-| 6 | Being shot | The victim's hit effects start on the `HitMsg` (host -> victim, one LAN hop after the host accepts), target p95 <= 120 ms from the shooter's thumb drop (`PLAN.md` §17 Phase 3b asks <= 200 ms). The host forwards a hit before it updates its roster | Phase 3 |
+| 1 | 60 Hz hand tracking while the gun is up | Vision runs on every camera frame while the gun is COCKED or FIRED, every 2nd frame otherwise; back to 30 Hz at `thermalState` `.serious` or worse. `Tuning` `handFullRateWhenArmed`. The trigger still needs 2 pulled frames; losing the gun shape still takes its 30 Hz time (~167 ms) so a brief tracking wobble does not drop the gun | Built |
+| 2 | Fast pull | In COCKED, one frame fires when `trigger <= GUN_TRIGGER_PULL` and it fell by >= `gunFastPullDrop` since the previous frame (<= 100 ms earlier). **Off (9) by default**: it saves about 17 ms at 60 Hz, but a single bad tracking frame becomes a false shot. Turn on (0.20 (T)) only if `odreplay --tuning` gives <= 1 shot on the "hold cocked" recording | Built, off |
+| 3 | Low-latency audio | `AVAudioSession.setPreferredIOBufferDuration(0.005)` | Sound pass |
+| 4 | Body detection off when nobody else plays | It shared the phone's vision hardware with hand tracking. `Tuning` `bodyPoseInPractice` false; set true to test player markers in the Practice Range | Built |
+| 5 | Feedback before confirmation | Flash, sound and haptic fire on the local shot; in multiplayer the hit marker shows on the shooter's own decision (`PLAN.md` §8), not after the host's reply. Damage and score wait for the host | Phase 3 |
+| 6 | Shots and hits on both paths | `ShotMsg` and `HitMsg` go over UDP **and** TCP; the receiver applies the first copy and drops the second by `shotId`, so one delayed TCP segment no longer delays a hit | Networking core |
+| 7 | Being shot | The victim's effects start on the `HitMsg`; the host forwards a hit before updating its roster. Target p95 <= 120 ms from the shooter's thumb drop (`PLAN.md` Phase 3b asks <= 200 ms) | Phase 3 |
 
 ### 2.3 Acceptance
 
-- `latMs` p95 <= 90 ms over 50 shots in the Practice Range, from the app's log.
+- `latMs` p95 <= 60 ms over 50 shots in the Practice Range, from the app's log (it covers part of the §2.1 total).
 - 50 deliberate thumb drops still give >= 47 shots and the "hold cocked 60 s" recording
-  still gives <= 1 shot with the fast-pull rule on (`odreplay`).
+  still gives <= 1 shot (`odreplay`), and separately with the fast-pull rule on before it is ever enabled.
 - With 60 Hz tracking while cocked, render stays >= 55 fps and no `thermalState` of
   serious in 10 min.
 
@@ -95,9 +97,9 @@ always leads. Hit sounds play 60 ms after the shot (travel feel at 5 m).
 
 | Item | Rule | Build |
 |---|---|---|
-| Revolver cylinder HUD | The six pips become a cylinder: six chambers on a 22 pt circle that turns 60° per shot (120 ms, ease-out, 4 % overshoot) with the `cylinder` click; spent chambers are rings. Reload spins it a full turn in 240 ms while the chambers fill | Now |
-| Streak | Consecutive range hits without a miss. From 2: "x2", "x3"... in Alfa Slab 20 pt beside the score, popping 1.3 -> 1.0 in 120 ms; a miss resets it with no sound | Now |
-| Bullseye stamp | On a bull: "BULLSEYE" stamped in Alfa Slab 30 pt, `sun` on a 2 pt `night` outline, rotated -8°, scale 1.6 -> 1.0 in 90 ms (stamp), held 350 ms, fades 200 ms. At most one on screen | Now |
+| Revolver cylinder HUD | The six pips become a 34 pt cylinder: six chambers on a 22 pt circle, `sun` when loaded, rings when spent, turning 60° per shot (spring 180 ms, damping 0.7), so a loaded chamber is always next at the top. Reload spins it on to the next full turn in 240 ms. The `cylinder` click comes with the sound pass | Built |
+| Streak | Consecutive range hits without a miss. From 2: "x2", "x3"... in Alfa Slab 20 pt beside the score, popping 1.3 -> 1.0 in 120 ms; a miss resets it with no sound. Best streak on the results screen | Built |
+| Bullseye stamp | On a bull: "BULLSEYE" stamped in Alfa Slab 30 pt, `sun` on a 2 pt `night` outline, rotated -8°, scale 1.6 -> 1.0 in 90 ms (stamp), held 350 ms, fades 200 ms. At most one on screen | Built |
 | Target hit reaction | The disc flashes `cream` for 50 ms, kicks back 0.08 m along its normal and tips 25° before shrinking (replaces the plain shrink) | Next pass |
 | Quick-draw score | In standoff rounds, time from "the round opened" to the first hit is shown on the results screen as "DRAW 0.62 S" — a duelling stat that rewards speed | Next pass |
 | Smoke wisp | After a shot the fingertip trails 2 irregular smoke blobs for 600 ms that follow the finger (smoothed aim) and rise 30 pt | Next pass |
@@ -107,7 +109,7 @@ always leads. Hit sounds play 60 ms after the shot (travel feel at 5 m).
 
 | Item | Rule | Build |
 |---|---|---|
-| Live hints on the match screen | One `caption` line under the round HUD, highest row first, each shown after the condition held for its time and hidden 0.5 s after it clears: no hand seen for 3.0 s -> "HOLD YOUR HAND IN FRONT OF THE CAMERA"; hand seen but never cocked for 4.0 s -> "MAKE A FINGER GUN, THUMB UP"; cocked for 6.0 s without firing -> "DROP YOUR THUMB TO FIRE"; magazine empty for 1.5 s -> "HIDE YOUR HAND TO RELOAD". Each hint stops after it has been followed twice in a session | Now |
+| Live hints on the match screen | One `caption` line under the round HUD, first match wins: magazine empty for 1.5 s -> "HIDE YOUR HAND TO RELOAD"; no hand for 3.0 s -> "HOLD YOUR HAND IN FRONT OF THE CAMERA"; hand seen but not cocked for 4.0 s -> "MAKE A FINGER GUN, THUMB UP"; cocked for 6.0 s without firing -> "DROP YOUR THUMB TO FIRE". Hidden 0.5 s after it clears; stops after it has been followed twice in a session (`Core` `HintEngine`) | Built |
 | First-draw tutorial | Replaces the briefing on first launch: three steps on the live camera, each ticked by the player doing it (cock, fire at one close target, reload), about 30 s; skippable; `UserDefaults` key `tutorialDone` | Next pass |
 | Hand guide | A faint `cream` outline of a finger-gun hand, bottom right of the camera view, until the first cock of the session | Next pass |
 
@@ -124,7 +126,7 @@ count setting is remembered (already).
 |---|---|---|
 | This session: fast pull, latency logging, cylinder HUD, streak, bullseye stamp, hints | `Core/Sources/Core/Gun/GunTrigger.swift`, `Core/Sources/Core/Range/`, `App/Weapons/`, `App/UI/Screens/MatchView.swift`, `App/UI/Effects/` | Here |
 | Sound pass: §3.2 variants and recipes, `LICENSES.md`, variant and pitch playback, 5 ms IO buffer | `tools/make_audio.py`, `App/Resources/Audio/`, `App/Audio/AudioPlayer.swift` | Own session |
-| Networking core (Phase 3a foundation) incl. §2.2 #5 | `Core/Sources/Core/Net/`, `Core/Sources/Core/Match/` | Own session |
+| Networking core (Phase 3a foundation) incl. §2.2 #6 | `Core/Sources/Core/Net/`, `Core/Sources/Core/Match/` | Own session |
 | Room-space aim filter (`PLAN.md` §1B.2) in `Core` | `Core/Sources/Core/Gun/AimFilter.swift` and its tests | Own session |
 
 Each track keeps to its files; they meet in `main` through merges the user approves.

@@ -118,6 +118,9 @@ public struct PracticeRange: Sendable {
     public private(set) var shots = 0
     public private(set) var hits = 0
     public private(set) var bulls = 0
+    /// Hits in a row without a miss (docs/FEEL.md §4), and the best of the round.
+    public private(set) var streak = 0
+    public private(set) var bestStreak = 0
 
     private var rng: SplitMix64
     private var startSec: Double?
@@ -188,9 +191,13 @@ public struct PracticeRange: Sendable {
             score += points
             hits += 1
             if ring == .bull { bulls += 1 }
+            streak += 1
+            bestStreak = max(bestStreak, streak)
             let hit = targets.remove(at: index)
             respawns.append((hit.slot, t + config.respawnSec, hit.bearingRad))
             events.append(.removed(id: hit.id))
+        } else {
+            streak = 0
         }
         return (RangeShotOutcome(result: result, ring: ring, points: points, startedRound: started, counted: true), events)
     }

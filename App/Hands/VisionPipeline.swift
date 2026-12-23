@@ -66,6 +66,8 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private var onRecord: RecordCallback?
     /// `Tuning.handJointMinConf`: the confidence rule of `VisionHandRecord.sample`.
     private var handMinConfidence: Float = 0.3
+    private var handFullRate = false
+    private var bodyEnabled = false
     private var onHand: HandResultHandler?
     private var onBodies: BodyCallback?
 
@@ -104,6 +106,20 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     func setRecordHandler(_ handler: RecordCallback?) {
         lock.lock()
         onRecord = handler
+        lock.unlock()
+    }
+
+    /// Hand detection on every camera frame (60 Hz) instead of every 2nd (docs/FEEL.md §2.2).
+    func setHandFullRate(_ on: Bool) {
+        lock.lock()
+        handFullRate = on
+        lock.unlock()
+    }
+
+    /// Body detection runs only when another player may be on screen (PLAN.md §1B.7).
+    func setBodyEnabled(_ on: Bool) {
+        lock.lock()
+        bodyEnabled = on
         lock.unlock()
     }
 
@@ -152,9 +168,9 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         frameIndex += 1
         let aspect = viewAspect
         let playing = mode == .play
-        let runHand = playing && frameIndex % 2 == 0 && !handBusy
+        let runHand = playing && (handFullRate || frameIndex % 2 == 0) && !handBusy
         if runHand { handBusy = true }
-        let runBody = playing && !bodyBusy && time - lastBodyTime >= Self.bodyIntervalSec
+        let runBody = playing && bodyEnabled && !bodyBusy && time - lastBodyTime >= Self.bodyIntervalSec
         if runBody {
             bodyBusy = true
             lastBodyTime = time

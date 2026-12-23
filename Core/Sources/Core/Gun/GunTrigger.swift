@@ -54,8 +54,9 @@ public enum GunGesture {
     }
 }
 
-/// Constants of PLAN.md §7.3 (ported from FletchFlow `config.py`). Frame counts assume a
-/// 30 Hz tracker.
+/// Constants of PLAN.md §7.3 (ported from FletchFlow `config.py`). The tracker runs at
+/// 30 Hz, and at 60 Hz while the gun is up (docs/FEEL.md §2.2), so `pullFrames` and
+/// `recockFrames` confirm twice as fast there; losing the shape also needs its 30 Hz time.
 public struct GunTriggerConfig: Sendable, Equatable {
     public var triggerPull: Float = 0.30
     public var triggerReset: Float = 0.42
@@ -70,8 +71,14 @@ public struct GunTriggerConfig: Sendable, Equatable {
     public var minRefireSec = 0.150
     public var shapeLostFrames = 6
     public var handLostSec = 0.300
-    public var aimHistory = 15
+    public var aimHistory = 30
     public var aimLookbackMaxSec = 0.250
+    /// One frame fires when the trigger fell by at least this since the previous frame
+    /// (at most 100 ms earlier). 9 = off.
+    public var fastPullDrop: Float = 9
+    static let fastPullMaxGapSec = 0.100
+    /// Shortest time `shapeLostFrames` may span: its length at 30 Hz, less 5 %.
+    var shapeLostMinSec: Double { Double(shapeLostFrames - 1) / 30 * 0.95 }
 
     public init() {}
 
@@ -92,6 +99,7 @@ public struct GunTriggerConfig: Sendable, Equatable {
         handLostSec = t.gunHandLostMs / 1000
         aimHistory = max(1, t.gunAimHistory)
         aimLookbackMaxSec = t.gunAimLookbackMaxMs / 1000
+        fastPullDrop = Float(t.gunFastPullDrop)
     }
 }
 
@@ -113,6 +121,9 @@ public struct GunSnapshot: Sendable, Equatable {
     public var handAbsent: Bool
     /// On a `shot` event: the aim point chosen by the lookback rule. Otherwise nil.
     public var shotAim: Vec2?
+    /// On a `shot` event: time of the first pulled frame, so latency measured from it
+    /// includes the confirmation frames.
+    public var pullStartSec: Double?
 }
 
 /// Thumb-drop trigger state machine (PLAN.md §7.3).
@@ -124,6 +135,8 @@ public struct GunTrigger: Sendable {
     private var pullCount = 0
     private var recockCount = 0
     private var shapeLostCount = 0
+    private var shapeLostSince = 0.0
+    private var pullStart = 0.0
     private var lastSeenSec: Double?
     private var lastShotSec = -Double.infinity
     private var history: [(timeSec: Double, aim: Vec2, trigger: Float)] = []
@@ -156,16 +169,19 @@ public struct GunTrigger: Sendable {
         }
 
         let fingertip = aim ?? (sample.viewport.count == HandLandmark.count ? sample.viewport[HandLandmark.indexTip] : .zero)
+        let previous = history.last
         history.append((nowSec, fingertip, m.trigger))
         if history.count > config.aimHistory { history.removeFirst(history.count - config.aimHistory) }
 
         let shapeOn = m.straight >= config.straightOn && m.curl <= config.curlOn
         let shapeOff = m.straight < config.straightOff || m.curl > config.curlOff
         var shotAim: Vec2?
+        var pullStartSec: Double?
 
         if state != .none {
             shapeLostCount = shapeOff ? shapeLostCount + 1 : 0
-            if shapeLostCount >= config.shapeLostFrames {
+            if shapeLostCount == 1 { shapeLostSince = nowSec }
+            if shapeLostCount >= config.shapeLostFrames, nowSec - shapeLostSince >= config.shapeLostMinSec {
                 toNone()
                 events.append(.lost)
             }
@@ -183,10 +199,15 @@ public struct GunTrigger: Sendable {
             }
         case .cocked:
             pullCount = m.trigger <= config.triggerPull ? pullCount + 1 : 0
-            if pullCount >= config.pullFrames {
+            if pullCount == 1 { pullStart = nowSec }
+            let fastPull = pullCount == 1 && previous.map {
+                nowSec - $0.timeSec <= GunTriggerConfig.fastPullMaxGapSec && $0.trigger - m.trigger >= config.fastPullDrop
+            } ?? false
+            if pullCount >= config.pullFrames || fastPull {
                 state = .fired
                 resetCounters()
                 lastShotSec = nowSec
+                pullStartSec = pullStart
                 shotAim = lookbackAim(nowSec: nowSec, current: fingertip)
                 events.append(.shot)
             }
@@ -203,7 +224,7 @@ public struct GunTrigger: Sendable {
         let travel = span > 0 ? max(0, min(1, (config.triggerReset - m.trigger) / span)) : 0
         return GunSnapshot(
             state: state, events: events, measures: m, triggerTravel: state == .none ? 0 : travel,
-            handAbsent: false, shotAim: shotAim)
+            handAbsent: false, shotAim: shotAim, pullStartSec: pullStartSec)
     }
 
     /// Lookback rule: the newest sample in the last 250 ms whose trigger is fully cocked

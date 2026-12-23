@@ -142,6 +142,63 @@ func makeHand(
         #expect(g.state == .none)
     }
 
+    @Test func at60HzTheShapeStillNeedsItsFull30HzTimeToBeLost() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        var lostAfter: Double?
+        let start = t
+        for _ in 0..<20 where lostAfter == nil {
+            let snap = g.update(makeHand(trigger: 0.68, curl: 1.9, t: t), nowSec: t)
+            if snap.events.contains(.lost) { lostAfter = t - start }
+            t += 1.0 / 60
+        }
+        #expect((lostAfter ?? 0) >= 0.15)
+        #expect((lostAfter ?? 9) <= 0.19)
+    }
+
+    @Test func latencyStartsAtTheFirstPulledFrame() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        let first = t
+        _ = g.update(makeHand(trigger: 0.18, t: t), nowSec: t)
+        t += dt
+        let snap = g.update(makeHand(trigger: 0.18, t: t), nowSec: t)
+        #expect(snap.events == [.shot])
+        #expect(snap.pullStartSec == first)
+    }
+
+    @Test func fastPullIsOffByDefaultAndFiresOnOneFrameWhenOn() {
+        var off = GunTrigger()
+        var t = 0.0
+        _ = feed(&off, &t, frames: 3, trigger: 0.68)
+        #expect(feed(&off, &t, frames: 1, trigger: 0.18).isEmpty)
+
+        var config = GunTriggerConfig()
+        config.fastPullDrop = 0.20
+        var on = GunTrigger(config: config)
+        t = 0
+        _ = feed(&on, &t, frames: 3, trigger: 0.68)
+        #expect(feed(&on, &t, frames: 1, trigger: 0.18) == [.shot])
+    }
+
+    @Test func fastPullIgnoresSlowDropsAndOldFrames() {
+        var config = GunTriggerConfig()
+        config.fastPullDrop = 0.20
+        var slow = GunTrigger(config: config)
+        var t = 0.0
+        _ = feed(&slow, &t, frames: 3, trigger: 0.68)
+        _ = feed(&slow, &t, frames: 1, trigger: 0.40)
+        #expect(feed(&slow, &t, frames: 1, trigger: 0.28).isEmpty)
+
+        var gap = GunTrigger(config: config)
+        t = 0
+        _ = feed(&gap, &t, frames: 3, trigger: 0.68)
+        t += 0.15
+        #expect(feed(&gap, &t, frames: 1, trigger: 0.18).isEmpty)
+    }
+
     @Test func noHandForOver300msDropsToNoneAndReportsAbsent() {
         var g = GunTrigger()
         var t = 0.0
@@ -206,6 +263,68 @@ func makeHand(
         #expect(cocked.triggerTravel == 0)
         #expect(abs(half.triggerTravel - 0.5) < 1e-4)
         #expect(pulled.triggerTravel == 1)
+    }
+}
+
+@Suite struct HintEngineTests {
+    /// Runs `seconds` of identical frames at 30 Hz; returns the last hint shown.
+    private func run(
+        _ h: inout HintEngine, _ t: inout Double, _ seconds: Double, hand: Bool = true,
+        state: GunState = .none, rounds: Int = 6, shots: Int = 0
+    ) -> GunHint? {
+        var last: GunHint?
+        for _ in 0..<Int((seconds * 30).rounded()) {
+            last = h.update(nowSec: t, handVisible: hand, state: state, rounds: rounds, shots: shots)
+            t += 1.0 / 30
+        }
+        return last
+    }
+
+    @Test func eachHintWaitsItsTime() {
+        let cases: [(GunHint, Double, Bool, GunState, Int)] = [
+            (.reload, 1.5, true, .cocked, 0), (.showHand, 3, false, .none, 6),
+            (.makeGun, 4, true, .none, 6), (.dropThumb, 6, true, .cocked, 6),
+        ]
+        for (hint, wait, hand, state, rounds) in cases {
+            var h = HintEngine()
+            var t = 0.0
+            let early = run(&h, &t, wait - 0.2, hand: hand, state: state, rounds: rounds)
+            #expect(early == nil)
+            let late = run(&h, &t, 0.4, hand: hand, state: state, rounds: rounds)
+            #expect(late == hint)
+        }
+    }
+
+    @Test func aFollowedHintLingersThenGoes() {
+        var h = HintEngine()
+        var t = 0.0
+        _ = run(&h, &t, 4.2)
+        let lingering = run(&h, &t, 0.3, state: .cocked)
+        #expect(lingering == .makeGun)
+        let gone = run(&h, &t, 0.4, state: .cocked)
+        #expect(gone == nil)
+    }
+
+    @Test func aHintFollowedTwiceIsNotShownAgain() {
+        var h = HintEngine()
+        var t = 0.0
+        for _ in 0..<2 {
+            let shown = run(&h, &t, 4.2)
+            #expect(shown == .makeGun)
+            _ = run(&h, &t, 1, state: .cocked)
+        }
+        h.restart(shots: 0)
+        let third = run(&h, &t, 10)
+        #expect(third == nil)
+    }
+
+    @Test func shootingKeepsTheDropThumbHintAway() {
+        var h = HintEngine()
+        var t = 0.0
+        for shot in 1...5 {
+            let hint = run(&h, &t, 4, state: .cocked, shots: shot)
+            #expect(hint == nil)
+        }
     }
 }
 

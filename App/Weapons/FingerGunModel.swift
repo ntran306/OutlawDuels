@@ -24,6 +24,10 @@ final class FingerGunModel: ObservableObject {
     @Published private(set) var shotCount = 0
     /// People seen by the body detector, anchors in viewport units.
     @Published private(set) var sightings: [PlayerSighting] = []
+    /// What to tell a stuck player, or nil (docs/FEEL.md §5).
+    @Published private(set) var hint: GunHint?
+    /// From the first pulled camera frame to the shot leaving, ms (docs/FEEL.md §2.1).
+    @Published private(set) var lastLatencyMs = 0.0
     /// Tracker results per second, measured over the last second.
     @Published private(set) var handRateHz = 0.0
 
@@ -31,7 +35,13 @@ final class FingerGunModel: ObservableObject {
     var onShotFired: ((Vec2) -> Void)?
 
     /// Shots count only while this is true (the match screen; not the countdown or pause).
-    var weaponsLive = false
+    var weaponsLive = false {
+        didSet {
+            guard weaponsLive != oldValue else { return }
+            hints.restart(shots: shotCount)
+            hint = nil
+        }
+    }
 
     let pipeline = VisionPipeline()
     let magazineSize: Int
@@ -42,6 +52,8 @@ final class FingerGunModel: ObservableObject {
     private var appliedTuning: Tuning
     private var trigger: GunTrigger
     private var magazine: Magazine
+    private var hints = HintEngine()
+    private var fullRate = false
     private var filter: KalmanCv2D
     private var lastHandTime: Double?
     private var lastSightingTime = 0.0
@@ -65,6 +77,7 @@ final class FingerGunModel: ObservableObject {
             gateSigma: tuning.gateSigma, gateMaxSkips: tuning.gateMaxSkips)
 
         pipeline.setHandMinConfidence(Float(tuning.handJointMinConf))
+        pipeline.setBodyEnabled(tuning.bodyPoseInPractice)
         let hands: any HandTracker = pipeline
         hands.setHandHandler { [weak self] sample, time in
             Task { @MainActor in self?.handleHand(sample, time: time) }
@@ -85,6 +98,17 @@ final class FingerGunModel: ObservableObject {
         trigger = GunTrigger(config: GunTriggerConfig(tuning: appliedTuning))
         filter.reset()
         lastHandTime = nil
+        updateHandRate()
+    }
+
+    /// 60 Hz while the gun is up, 30 Hz otherwise or when the phone is hot (PLAN.md §1B.5).
+    private func updateHandRate() {
+        let thermal = ProcessInfo.processInfo.thermalState
+        let cool = thermal == .nominal || thermal == .fair
+        let wanted = gunState != .none && cool && appliedTuning.handFullRateWhenArmed
+        guard wanted != fullRate else { return }
+        fullRate = wanted
+        pipeline.setHandFullRate(wanted)
     }
 
     func refill() {
@@ -98,6 +122,8 @@ final class FingerGunModel: ObservableObject {
         appliedTuning = tuning
         trigger.config = GunTriggerConfig(tuning: tuning)
         pipeline.setHandMinConfidence(Float(tuning.handJointMinConf))
+        pipeline.setBodyEnabled(tuning.bodyPoseInPractice)
+        if !tuning.bodyPoseInPractice { sightings = [] }
         filter.setNoise(
             sigmaZ: tuning.fingertipSigmaZ, sigmaA: tuning.fingertipSigmaA,
             gateSigma: tuning.gateSigma, gateMaxSkips: tuning.gateMaxSkips)
@@ -138,6 +164,13 @@ final class FingerGunModel: ObservableObject {
         hand = sample?.viewport ?? []
         aim = filtered
         if gunState != snapshot.state { gunState = snapshot.state }
+        updateHandRate()
+        if weaponsLive {
+            let next = hints.update(
+                nowSec: time, handVisible: !snapshot.handAbsent, state: snapshot.state,
+                rounds: magazine.rounds, shots: shotCount)
+            if next != hint { hint = next }
+        }
         triggerTravel = snapshot.triggerTravel
         measures = snapshot.measures
     }
@@ -154,6 +187,10 @@ final class FingerGunModel: ObservableObject {
             haptics.shot()
             onShotFired?(point)
             var fields: [String: Double] = ["x": Double(point.x), "y": Double(point.y), "rounds": Double(remaining)]
+            if let start = snapshot.pullStartSec {
+                lastLatencyMs = (ProcessInfo.processInfo.systemUptime - start) * 1000
+                fields["latMs"] = lastLatencyMs
+            }
             if let m = snapshot.measures {
                 fields["trigger"] = Double(m.trigger)
                 fields["straight"] = Double(m.straight)
