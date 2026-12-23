@@ -1,0 +1,114 @@
+# Device test checklist — iPhone 12
+
+Written 2026-12-23 for the first device run (`PLAN.md` §17 "Order from here", step 1).
+Every build since 0c is stacked untested, so go top to bottom: a failure early on (signing,
+launch, camera) blocks everything below it. Tick each box, and note the number where a row
+asks for one. Send the results back in a chat, or paste them under "Results" at the end.
+
+## Before you start (laptop)
+
+- [ ] Get the build: `powershell -ExecutionPolicy Bypass -File tools\install.ps1` for
+      `main`, or add `-Branch <branch>` for a PR's build. It prints the commit it fetched.
+- [ ] Start the dev server: `python tools\devserver.py` (port 8765). Note the laptop's
+      Wi-Fi address (`ipconfig`), e.g. `http://192.168.1.20:8765`. Phone and laptop on the
+      same Wi-Fi.
+- [ ] Sideloadly: sign with the **separate OutlawDuels Apple ID**, never the main one
+      (`PLAN.md` §19.2). Keep at most 3 sideloaded apps on the phone.
+
+## 1. Signing and launch
+
+- [ ] Sideloadly finishes without `0xe8008024` or `0xe8008018`. If the separate Apple ID
+      also gets `0xe8008024`, stop: the flag is likely on the device (§19.2).
+- [ ] First launch: trust the profile (Settings > General > VPN & Device Management),
+      Developer Mode on. The app opens.
+- [ ] Launch animation plays and lands on the menu. Fonts are the slab and condensed
+      faces, not the system font.
+- [ ] Settings > DEV SERVER: enter the laptop address. Within ~5 s the laptop's
+      `build/device/` starts getting log uploads. Allow Local Network when asked.
+- [ ] Three-finger tap shows the log overlay. Find and note:
+  - `fonts_loaded`: all 3 names present? ______
+  - `video_format`: width, height, fps ______ (the app asks for 1280x720 at 60 fps, §1B.5)
+  - `launch_start` to `menu_shown`, untapped: ______ s (target 2.45 ± 0.1)
+
+## 2. Camera and rates (F2-style, §17 step 1)
+
+- [ ] Start Practice: allow Camera. The rear camera shows; no black picture.
+- [ ] Debug readout: render fps ______ (target >= 55), min fps ______.
+- [ ] Hold the finger gun in view: `hand __ Hz` ______ (target >= 25).
+- [ ] Leave it running 10 min with the hand in view. Phone gets warm but the game keeps
+      running; fps after 10 min ______. If iOS dims the screen or warns about heat, note
+      the minute: ______ (target: no "serious" thermal state in 10 min).
+
+## 3. GUI pass 1 (`docs/GUI.md` §10, §11)
+
+- [ ] Menu ↔ settings transitions feel smooth; no stutter.
+- [ ] Practice briefing, then the dusk into the camera view, stays smooth.
+- [ ] HUD (HP and rounds, top left) readable at arm's length against a white wall and a
+      dark doorway.
+- [ ] Every button on menu, briefing, results and pause is reachable with the thumb of the
+      hand holding the phone.
+- [ ] Silent switch on: no sound; shot haptic still fires. Music from another app keeps
+      playing with the switch off.
+- [ ] Change `uiTransitionMs` in `tools/tuning.json` (e.g. 450 → 1200) and bump
+      `revision`. Within ~3 s the menu transition is visibly slower, no rebuild. Set it
+      back.
+
+## 4. Finger gun and effects
+
+- [ ] Make the gun (index out, thumb up). The reticle follows the fingertip; the
+      readout shows `trig/str/curl` values. Note a typical cocked `trig` ______ and pulled
+      `trig` ______ (the 2D thresholds are expected to need retuning, §7.6).
+- [ ] Thumb drop fires: shot sound, haptic, muzzle flash and smoke at the fingertip,
+      impact puff, reticle kick. Out of 20 deliberate drops, how many fired? ______
+- [ ] Holding the gun cocked for 30 s: unintended shots ______ (target 0–1).
+- [ ] Six shots empty the magazine; a dry click after. Taking the hand out of view for
+      ~0.3 s reloads.
+- [ ] Fire as fast as you can for 10 s: fps stays >= 55? ______
+- [ ] HIT ME (debug): red edge pulse on each tap; 14 taps take HP from 100 to 0; the red
+      is noticeable but not alarming. Nothing red left 0.5 s after a hit at full health.
+
+## 5. Practice Range round
+
+- [ ] Three targets (3, 5, 8 m) appear in the room on posts, roughly at chest height.
+- [ ] Aim with the fingertip over a target and fire: hit marker and points, `hit` or
+      `bull` sound. A shot at empty air plays `ricochet`.
+- [ ] Does the hit land where the fingertip covered the target? Out of 10 shots at the
+      5 m target, hits ______. (The shot ray still uses the current camera pose, not the
+      lookback pose; see section 7.)
+- [ ] Round ends at 60 s; results show score, shots, hits, accuracy; best score is kept
+      after relaunch.
+
+## 6. QR join (no networking yet)
+
+- [ ] Host: the lobby shows a QR code.
+- [ ] On the laptop: `python tools\join_qr.py`, show the code. Join on the phone scans it
+      within ~2 s and logs `join_code_scanned`.
+- [ ] `python tools\join_qr.py --bad`: the phone rejects it (`join_code_rejected`)
+      without crashing.
+
+## 7. Recorder (step 0e) and the seven recordings (step 0g)
+
+- [ ] Match screen with the Debug readout on: the recording chip cycles the seven
+      recordings of `PLAN.md` §19.5; RECORD 60 S counts in 3 s, then records.
+- [ ] After one recording, the laptop's `build/device/` has the file within ~10 s
+      (`recording_upload` in the log).
+- [ ] On the laptop: `swift run --package-path Core odreplay build/device`. The file
+      parses with 0 bad lines and a rate >= 25 Hz: lines ______, rate ______ Hz.
+- [ ] If that works, record all seven (§19.5 table): drops right, drops left, hold cocked,
+      other gestures, drops walking, dim room, wall square at 3 m. These decide the 2D
+      thresholds and whether MediaPipe is needed.
+
+## 8. Room-space aim (once its PR is merged)
+
+The room-space aim filter (`Core/Sources/Core/Gun/RoomAim.swift`, `PLAN.md` §1B.2) is in
+`Core` with tests but not yet wired into the app. Its one device-only assumption is the
+portrait camera mapping (`PortraitCamera`, marked U). When the app uses it, check:
+
+- [ ] Hold the phone still, finger still: the reticle sits on the fingertip, not off to
+      one side or mirrored.
+- [ ] Rock the phone ±5° at about 2 Hz with the hand resting on something fixed: the
+      reticle stays on the same spot in the room.
+
+## Results
+
+Paste numbers and notes here, or in the chat.
