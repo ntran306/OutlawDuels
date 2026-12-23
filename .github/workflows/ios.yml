@@ -37,16 +37,26 @@ jobs:
 
   # Unsigned .ipa for Sideloadly (§2.1). No package cache yet: there is no remote
   # package to cache until MediaPipe arrives in step 0f.
+  # Runs on the Intel macOS 26 image. GitHub's arm64 Mac runners (`macos-26`) are short of
+  # capacity: since 2026-12-23 most jobs waited 15 minutes without getting one and were
+  # failed with "not acquired by Runner". Same macOS and Xcode, slower but available.
   ios-ipa:
     needs: core-tests
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 26.6
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.6.app
+          ls -d /Applications/Xcode*.app
+          XCODE=/Applications/Xcode_26.6.app
+          if [ ! -d "$XCODE" ]; then
+            XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)
+            echo "::warning::Xcode 26.6 not on this image; using $XCODE"
+          fi
+          sudo xcode-select -s "$XCODE"
           xcodebuild -version
           swift --version
+          uname -m
       # The same tests under Xcode's own Swift. In this job, not its own, because GitHub's Mac
       # runners are scarce: a job that waits 15 minutes for one is cancelled.
       - name: Core tests under Xcode's Swift
