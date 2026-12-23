@@ -195,6 +195,8 @@ finger gun detection from recordings (Phase 1, §7); shot resolution and effects
 §1B.3); Practice Range with magazine and HUD (Phase 2); bot duel (Phase 3a, §1B.4);
 networking and frame alignment (Phase 3b).
 
+Written: **Feel, effects and latency** — `docs/FEEL.md` (2026-12-23): sound variants and sources, the revolver cylinder HUD, streaks, live hints, and a shot latency budget with a fast-pull trigger rule (target p95 <= 90 ms from thumb drop to flash and sound).
+
 Written: **GUI, theme, animations and audio** — `docs/GUI.md` (2026-11-16, "High Noon"
 direction chosen by the user; built before the remaining Phase 0 steps). Its audio list
 replaces the FletchFlow sound export of §14.1.
