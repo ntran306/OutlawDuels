@@ -65,6 +65,8 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   (`UserDefaults` key `botSkill`); by design it never touches matches between people.
 - CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
   scarce (jobs were cancelled after 15 min of waiting).
+  GitHub drops its Intel Mac runners in 2027 (notice in the 2026-12-24 run), so this must
+  move back to an Apple-silicon runner before then.
 - Recorder, step 0e (2026-11-26, not run on a device (U)): debug controls on the match
   screen record the seven `PLAN.md` §19.5 recordings to `Documents/telemetry/` and send them
   to the dev server; `swift run --package-path Core odreplay build/device` replays them
