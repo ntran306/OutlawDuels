@@ -60,6 +60,11 @@ final class PlayerVitals: ObservableObject {
         showHit(damage: damage, before: before)
     }
 
+    /// The host's word on the health, without an effect: after coming back into a match.
+    func show(hp newHp: Int) {
+        if hp != newHp { hp = newHp }
+    }
+
     private func showHit(damage: Int, before: Int) {
         let t = tuning()
         lastPulsePeak = HitEffects.hitPulsePeak(

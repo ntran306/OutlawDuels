@@ -9,16 +9,16 @@ import UIKit
 ///
 /// The figure stands with its feet at the origin of `root` and faces -Z, like a camera (§5).
 @MainActor
-final class DuelScene {
-    private var anchor: AnchorEntity?
+final class DuelScene: OpponentScene {
+    private let anchor = AnchorEntity(world: .zero)
     private var root = Entity()
     /// Everything that falls over, turning about the feet.
     private var figure = Entity()
     private var arm = Entity()
     private var spark = Entity()
     private var head: ModelEntity?
-    private var floorY: Float = 0
-    private var phoneHeight: Float = 1.4
+    private let floorY: Float
+    private let phoneHeight: Float
     private var isArmUp = false
     private var shownLife: LifeState?
     private var flashTask: Task<Void, Never>?
@@ -37,13 +37,10 @@ final class DuelScene {
     private static let fallen = simd_quatf(angle: .pi / 2 * 0.95, axis: SIMD3(1, 0, 0))
 
     /// `phone`: where the phone is now, `eyeHeightM` above the floor.
-    func attach(to view: ARView, phone: Vec3, eyeHeightM: Float, headBackM: Float, headRadiusM: Float) {
-        clear()
+    init(in view: ARView, phone: Vec3, eyeHeightM: Float, headBackM: Float, headRadiusM: Float) {
         floorY = phone.y - eyeHeightM
         phoneHeight = eyeHeightM
-        let anchor = AnchorEntity(world: .zero)
         view.scene.addAnchor(anchor)
-        self.anchor = anchor
         build(headBackM: headBackM, headRadius: headRadiusM)
         root.isEnabled = false          // until its first pose
         anchor.addChild(root)
@@ -51,13 +48,10 @@ final class DuelScene {
 
     func clear() {
         flashTask?.cancel()
-        flashTask = nil
-        anchor?.removeFromParent()
-        anchor = nil
-        shownLife = nil
-        isArmUp = false
-        head = nil
+        anchor.removeFromParent()
     }
+
+    func hide() { root.isEnabled = false }
 
     // MARK: Building
 
@@ -131,7 +125,7 @@ final class DuelScene {
     /// | protected | standing, blinking at 5 Hz |
     /// | deadKillcam | falls on its back in 350 ms |
     /// | anything else | not at all |
-    func update(pose: Pose, life: LifeState, aiming: Bool, nowSec: Double) {
+    func update(pose: Pose, life: LifeState, aiming: Bool, eye: Vec3, nowSec: Double) {
         root.position = SIMD3(pose.position.x, floorY, pose.position.z)
         root.orientation = simd_quatf(angle: pose.forward.yaw, axis: SIMD3(0, 1, 0))
 
@@ -182,30 +176,10 @@ final class DuelScene {
         }
     }
 
-    /// A streak from the bot's finger to where its shot ended (PLAN.md §1B.3), slowed down so
-    /// that it can be seen: at least 90 ms.
-    func tracer(to end: Vec3, speedMs: Float) {
-        guard let anchor, root.isEnabled else { return }
-        let from = spark.position(relativeTo: nil)
-        let path = CoreBridging.simd(end) - from
-        let range = simd_length(path)
-        guard range > 0.5 else { return }
-        let direction = path / range
-        let length = min(1.0, range)
-        let streak = Self.box(SIMD3(0.014, 0.014, length), 0, Self.sun, at: from + direction * length / 2)
-        // The box is the same both ways round; from the nearer end, since the turn between
-        // two opposite directions is undefined.
-        streak.orientation = simd_quatf(from: SIMD3(0, 0, direction.z < 0 ? -1 : 1), to: direction)
-        anchor.addChild(streak)
-        // Past the player is far enough.
-        let shown = min(range, 8)
-        let duration = max(0.09, Double(shown / max(1, speedMs)))
-        streak.move(
-            to: Transform(rotation: streak.orientation, translation: from + direction * max(length / 2, shown - length / 2)),
-            relativeTo: anchor, duration: duration, timingFunction: .linear)
-        Task { [weak streak] in
-            try? await Task.sleep(nanoseconds: UInt64((duration + 0.02) * 1_000_000_000))
-            streak?.removeFromParent()
-        }
+    /// From the bot's finger, wherever the network says the shot began.
+    func tracer(from: Vec3, to: Vec3, speedMs: Float) {
+        guard root.isEnabled else { return }
+        Tracer.fire(
+            in: anchor, from: spark.position(relativeTo: nil), to: CoreBridging.simd(to), speedMs: speedMs, color: Self.sun)
     }
 }

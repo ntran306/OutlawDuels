@@ -18,16 +18,17 @@ enum QRImage {
     }
 }
 
-/// Lobby (GUI.md §4). The host shows its join QR; a client shows the host it scanned.
-/// Roster, ready dots, the count vote and Start arrive with networking (Phase 3).
+/// Lobby (GUI.md §4). The host shows its join QR and starts the duel; everyone sees who is in
+/// and votes for the count, which happens when both want it.
 struct LobbyView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var duel: DuelMode
     @State private var qr: UIImage?
 
     var body: some View {
         GeometryReader { geo in
             let top = max(geo.safeAreaInsets.top, 44)
-            VStack(spacing: Theme.s4) {
+            VStack(spacing: Theme.s3) {
                 HStack {
                     Button("BACK") { model.send(.tapBack) }
                         .buttonStyle(ThemeButtonStyle(kind: .tertiary(Theme.cream)))
@@ -44,22 +45,21 @@ struct LobbyView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .reveal(model, 1)
 
-                if model.isHost {
-                    hostContent
-                } else {
-                    clientContent
+                if model.isHost { hostCode.reveal(model, 2) }
+                if duel.myId != nil {
+                    roster.reveal(model, 3)
+                } else if !model.isHost {
+                    panel { label("CONNECTING TO THE HOST…") }.reveal(model, 3)
                 }
 
                 Spacer(minLength: 0)
 
-                panel {
-                    Text("CONNECTING ARRIVES WITH MULTIPLAYER")
-                        .font(Theme.caption)
-                        .tracking(13 * 0.20)
-                        .foregroundStyle(Theme.cream.opacity(0.8))
+                if duel.myId != nil {
+                    vote.reveal(model, 4)
+                    start
+                        .padding(.bottom, max(geo.safeAreaInsets.bottom, 24) + Theme.s4)
+                        .reveal(model, 5)
                 }
-                .padding(.bottom, max(geo.safeAreaInsets.bottom, 24) + 24)
-                .reveal(model, 4)
             }
             .padding(.horizontal, Theme.sideMargin)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -70,55 +70,101 @@ struct LobbyView: View {
         }
     }
 
-    @ViewBuilder private var hostContent: some View {
-        if let code = model.hostCode {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16).fill(Theme.cream)
+    @ViewBuilder private var hostCode: some View {
+        if model.hostFailed {
+            problem("CANNOT OPEN THE DUEL", "Close other copies of OutlawDuels, then host again.")
+        } else if let code = model.hostCode {
+            VStack(spacing: Theme.s2) {
                 if let qr {
                     Image(uiImage: qr)
                         .interpolation(.none)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 196, height: 196)
-                        .accessibilityLabel("Join code for match \(code.matchId)")
+                        .accessibilityLabel("Join code")
                 }
+                Text("THE OTHER PLAYER SCANS THIS")
+                    .font(Theme.caption)
+                    .tracking(13 * 0.12)
+                    .foregroundStyle(Theme.night)
+                Text(verbatim: "\(code.host)")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.night.opacity(0.7))
             }
-            .frame(width: 220, height: 220)
-            .reveal(model, 2)
-
-            panel {
-                VStack(spacing: Theme.s1) {
-                    label("PLAYERS SCAN THIS")
-                    label("\(code.host) · MATCH \(code.matchId)")
-                }
-            }
-            .reveal(model, 3)
+            .padding(Theme.s3)
+            .background(Theme.cream, in: RoundedRectangle(cornerRadius: 16))
         } else {
-            panel {
-                VStack(alignment: .leading, spacing: Theme.s2) {
-                    label("NO WI-FI ADDRESS")
-                    Text("Join a Wi-Fi network, or turn on Personal Hotspot, then host again.")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.cream)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .reveal(model, 2)
+            problem("NO WI-FI ADDRESS", "Join a Wi-Fi network, or turn on Personal Hotspot, then host again.")
         }
     }
 
-    @ViewBuilder private var clientContent: some View {
+    private func problem(_ title: String, _ text: String) -> some View {
         panel {
             VStack(alignment: .leading, spacing: Theme.s2) {
-                label("FOUND THE HOST")
-                if let code = model.joinedCode {
-                    Text("\(code.host)  ·  match \(code.matchId)")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.cream)
+                label(title)
+                Text(text)
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.cream)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var roster: some View {
+        panel {
+            VStack(spacing: Theme.s3) {
+                ForEach(duel.players, id: \.playerId) { player in
+                    HStack(spacing: Theme.s3) {
+                        Circle()
+                            .fill(DuelMode.color(Int(player.colorIndex)))
+                            .frame(width: 16, height: 16)
+                        Text(name(of: player))
+                            .font(Theme.body)
+                            .foregroundStyle(Theme.cream)
+                        Spacer()
+                        if player.lifeState == .disconnected {
+                            label("GONE")
+                        } else if player.wantsCount {
+                            label("3-2-1")
+                        }
+                    }
+                }
+                if duel.players.count < 2 {
+                    label("WAITING FOR ANOTHER PLAYER…")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
-        .reveal(model, 2)
+    }
+
+    private func name(of player: RosterEntry) -> String {
+        if player.playerId == duel.myId { return "YOU" }
+        return player.isBot ? "BOT" : "THE OTHER PLAYER"
+    }
+
+    private var vote: some View {
+        Toggle(isOn: Binding(get: { duel.wantsCountVote }, set: { duel.vote(wantsCount: $0) })) {
+            Text("3-2-1 COUNT, IF BOTH WANT IT")
+                .font(Theme.caption)
+                .tracking(13 * 0.12)
+                .foregroundStyle(Theme.cream)
+        }
+        .tint(Theme.sun)
+        .padding(.horizontal, Theme.s4)
+        .frame(minHeight: 52)
+        .background(Theme.night.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder private var start: some View {
+        if model.isHost {
+            Button("START") { model.startMatch() }
+                .buttonStyle(ThemeButtonStyle(kind: .primary))
+                .disabled(!duel.canStart)
+                .opacity(duel.canStart ? 1 : 0.5)
+        } else {
+            label("THE HOST STARTS THE DUEL")
+                .frame(height: 56)
+        }
     }
 
     private func label(_ text: String) -> some View {
@@ -182,7 +228,7 @@ struct JoinScanView: View {
 }
 
 /// Four corner brackets, each 36 pt long, filling the given square.
-private struct ScanBrackets: Shape {
+struct ScanBrackets: Shape {
     func path(in rect: CGRect) -> Path {
         let length: CGFloat = 36
         var path = Path()

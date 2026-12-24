@@ -20,14 +20,17 @@ final class AppModel: ObservableObject {
     let arHolder = ARViewHolder()
     /// The Practice Range round (PLAN.md §13.1).
     let range: PracticeRangeMode
-    /// The duel against the bot (PLAN.md §1B.4).
-    let duel: BotDuelMode
+    /// The duel against the bot (PLAN.md §1B.4) or another phone (§10.7).
+    let duel: DuelMode
 
     // What is on screen.
     @Published private(set) var screen: Screen = .launch
     @Published private(set) var previousScreen: Screen = .launch
     @Published private(set) var inTransition = false
-    @Published private(set) var cameraActive = false
+    @Published private(set) var cameraActive = false {
+        // Nobody touches the screen while playing.
+        didSet { UIApplication.shared.isIdleTimerDisabled = cameraActive || duel.isOnline }
+    }
 
     // Sky layer.
     @Published private(set) var sun = SunPose(x: 0.50, y: 0.38, diameterPt: 200)
@@ -48,14 +51,18 @@ final class AppModel: ObservableObject {
     @Published private(set) var wordmarkShown = false
     @Published private(set) var captionShown = false
 
-    // Joining (PLAN.md §6). No networking yet: the lobby only shows the code.
+    // Joining (PLAN.md §6).
     @Published private(set) var isHost = false
     /// The code this phone shows when hosting; nil when it has no usable Wi-Fi address.
     @Published private(set) var hostCode: JoinCode?
+    /// There is an address, but the match could not be opened.
+    @Published private(set) var hostFailed = false
     /// The code this phone scanned when joining.
     @Published private(set) var joinedCode: JoinCode?
     /// One line under the scanner frame for a code that is not ours; nil when none.
     @Published private(set) var scanMessage: String?
+    /// On the menu: why the last match between phones ended.
+    @Published private(set) var notice: Notice?
 
     // Settings.
     @Published var showLog = false
@@ -97,7 +104,7 @@ final class AppModel: ObservableObject {
         vitals = PlayerVitals(audio: audioPlayer, haptics: hapticsPlayer, tuning: { devClient.tuning })
         recorder = RecorderModel(pipeline: gun.pipeline, dev: devClient, audio: audioPlayer, tuning: { devClient.tuning })
         range = PracticeRangeMode(holder: arHolder, audio: audioPlayer, tuning: { devClient.tuning })
-        duel = BotDuelMode(
+        duel = DuelMode(
             holder: arHolder, audio: audioPlayer, gun: gun, vitals: vitals, tuning: { devClient.tuning })
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
         practiceCount = useCount
@@ -114,14 +121,22 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             switch self.game {
             case .practiceRange: self.range.handleShot(aim: aim, ray: ray)
-            case .botDuel: self.duel.handleShot(aim: aim, ray: ray, aimedAtSec: aimedAt)
+            case .botDuel, .friendDuel: self.duel.handleShot(aim: aim, ray: ray, aimedAtSec: aimedAt)
             }
         }
         duel.currentScreen = { [weak self] in
             guard let self, !self.inTransition else { return nil }
             return self.screen
         }
-        duel.onFlowEvent = { [weak self] event in self?.send(event) }
+        duel.onFlowEvent = { [weak self] event in
+            guard let self else { return }
+            if event == .allSynced { _ = self.flow.handle(.setUseCount(self.duel.startsWithCount)) }
+            if event == .hostLost { self.notice = self.duel.closeNotice }
+            self.send(event)
+        }
+        gun.pipeline.setInterruptionHandler { [weak self] in
+            Task { @MainActor in self?.duel.cameraWasInterrupted() }
+        }
 
         gun.pipeline.setBarcodeHandler { [weak self] payloads in
             Task { @MainActor in self?.handleScanned(payloads) }
@@ -165,15 +180,15 @@ final class AppModel: ObservableObject {
         case .tapPractice, .tapBotDuel, .tapSettings, .tapHost, .tapJoin:
             audio.play(.uiTap)
             audio.play(.uiWhoosh)
-        case .tapBack, .tapResume, .tapLeave, .tapMenu:
+        case .tapBack, .tapResume, .tapLeave, .tapMenu, .hostLost, .backToLobby:
             audio.play(.uiBack)
-        case .tapStart, .tapAgain:
+        case .tapStart, .tapAgain, .matchStarted:
             audio.play(.uiConfirm)
         case .tapPause:
             audio.play(.uiTap)
         case .died:
             audio.play(.stingDown)
-        case .respawned:
+        case .respawned, .allSynced:
             audio.play(.cock)
         default:
             break
@@ -186,8 +201,31 @@ final class AppModel: ObservableObject {
         switch game {
         case .practiceRange: updateRange(from: from, to: to)
         case .botDuel: updateDuel(from: from, to: to)
+        case .friendDuel: if to == .menu { leaveMatch() }
         }
     }
+
+    /// Between phones the session runs by itself, from the lobby on (PLAN.md §10.7).
+    private func leaveMatch() {
+        duel.end()
+        // The votes of that match are not this player's setting.
+        _ = flow.handle(.setUseCount(practiceCount))
+    }
+
+    /// Again on the results screen: between phones only the host has it.
+    func again() {
+        if game == .friendDuel {
+            audio.play(.uiConfirm)
+            duel.startMatch()
+        } else {
+            send(.tapAgain)
+        }
+    }
+
+    /// The host's Start in the lobby.
+    func startMatch() { duel.startMatch() }
+
+    func dismissNotice() { notice = nil }
 
     /// | From | To | Duel |
     /// |---|---|---|
@@ -209,7 +247,11 @@ final class AppModel: ObservableObject {
 
     /// The app is leaving the screen: nobody should be shot meanwhile.
     func appWentToBackground() {
-        if screen == .match { send(.tapPause) }
+        if game == .friendDuel {
+            duel.appWentToBackground()
+        } else if screen == .match {
+            send(.tapPause)
+        }
     }
 
     // MARK: Practice Range round (PLAN.md §13.1)
@@ -242,6 +284,8 @@ final class AppModel: ObservableObject {
         joinedCode = nil
         let address = LocalAddress.wifiIPv4().flatMap { IPv4($0) }
         hostCode = address.flatMap { JoinCode(host: $0, port: JoinCode.defaultPort, matchId: JoinCode.randomMatchId()) }
+        notice = nil
+        hostFailed = hostCode.map { !duel.host($0) } ?? false
         Log.message("host_code", hostCode?.text ?? "no address")
     }
 
@@ -250,6 +294,7 @@ final class AppModel: ObservableObject {
         hostCode = nil
         joinedCode = nil
         scanMessage = nil
+        notice = nil
         lastRejectedCode = ""
     }
 
@@ -261,6 +306,7 @@ final class AppModel: ObservableObject {
                 let code = try JoinCode.parse(payload)
                 joinedCode = code
                 Log.message("join_code_scanned", code.text)
+                duel.join(code)
                 send(.codeScanned)
                 return
             } catch {
@@ -387,6 +433,7 @@ final class AppModel: ObservableObject {
     private func setScreen(_ to: Screen) {
         previousScreen = screen
         screen = to
+        if previousScreen == .menu { notice = nil }
         gun.weaponsLive = (to == .match)
         updateGame(from: previousScreen, to: to)
         gun.pipeline.setMode(to == .join ? .scan : .play)

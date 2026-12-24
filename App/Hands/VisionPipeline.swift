@@ -68,6 +68,7 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private var lastBarcodeTime = 0.0
     private var onBarcodes: BarcodeCallback?
     private var onRecord: RecordCallback?
+    private var onInterrupted: (@Sendable () -> Void)?
     /// `Tuning.handJointMinConf`: the confidence rule of `VisionHandRecord.sample`.
     private var handMinConfidence: Float = 0.3
     private var handFullRate = false
@@ -110,6 +111,13 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     func setRecordHandler(_ handler: RecordCallback?) {
         lock.lock()
         onRecord = handler
+        lock.unlock()
+    }
+
+    /// The camera was taken away: another app, a call. The AR frame goes with it.
+    func setInterruptionHandler(_ handler: (@Sendable () -> Void)?) {
+        lock.lock()
+        onInterrupted = handler
         lock.unlock()
     }
 
@@ -158,6 +166,13 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         lock.lock()
         viewAspect = aspect
         lock.unlock()
+    }
+
+    func sessionWasInterrupted(_ session: ARSession) {
+        lock.lock()
+        let handler = onInterrupted
+        lock.unlock()
+        handler?()
     }
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {

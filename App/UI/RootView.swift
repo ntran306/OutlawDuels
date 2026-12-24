@@ -32,6 +32,11 @@ struct RootView: View {
                 .offset(y: model.contentOffset)
                 .allowsHitTesting(!model.inTransition)
 
+            if model.game == .friendDuel {
+                MatchCalls(model: model, duel: model.duel)
+                    .opacity(model.contentOpacity)
+            }
+
             if model.showLog {
                 LogOverlay().allowsHitTesting(false)
             }
@@ -61,16 +66,16 @@ struct RootView: View {
         case .match:
             MatchView(model: model, gun: model.gun, vitals: model.vitals, recorder: model.recorder, range: model.range, duel: model.duel)
         case .pause: PauseView(model: model)
-        case .lobby: LobbyView(model: model)
+        case .lobby: LobbyView(model: model, duel: model.duel)
         case .join: JoinScanView(model: model)
         case .results:
-            if model.game == .botDuel {
-                DuelResultsView(model: model, duel: model.duel)
-            } else {
+            if model.game == .practiceRange {
                 ResultsView(model: model, range: model.range)
+            } else {
+                DuelResultsView(model: model, duel: model.duel)
             }
         case .dead: DeadView(duel: model.duel)
-        case .sync: EmptyView()   // Phase 3b
+        case .sync: SyncView(model: model, duel: model.duel)
         }
     }
 }

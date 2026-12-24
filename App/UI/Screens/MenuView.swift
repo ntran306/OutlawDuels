@@ -25,7 +25,7 @@ struct MenuView: View {
                     Button("DUEL THE BOT") { model.send(.tapBotDuel) }
                         .buttonStyle(ThemeButtonStyle(kind: .secondary))
                         .reveal(model, 2)
-                    // Host shows a join code and Join scans one; connecting is Phase 3.
+                    // Host shows a join code and Join scans one (PLAN.md §10.7).
                     Button("HOST A DUEL") {
                         model.prepareHost()
                         model.send(.tapHost)
@@ -58,6 +58,14 @@ struct MenuView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .ignoresSafeArea()
+        .overlay(alignment: .bottom) {
+            if let notice = model.notice {
+                NoticeCard(notice: notice) { model.dismissNotice() }
+                    .padding(.horizontal, Theme.sideMargin)
+                    .padding(.bottom, 56)
+                    .reveal(model, 2)
+            }
+        }
     }
 
     private static var versionText: String {

@@ -10,7 +10,7 @@ struct MatchView: View {
     @ObservedObject var vitals: PlayerVitals
     @ObservedObject var recorder: RecorderModel
     @ObservedObject var range: PracticeRangeMode
-    @ObservedObject var duel: BotDuelMode
+    @ObservedObject var duel: DuelMode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var drawOpacity = 0.0
@@ -26,11 +26,11 @@ struct MatchView: View {
     @State private var stampId: Int?
     @State private var stampText = "BULLSEYE"
 
-    private var isDuel: Bool { model.game == .botDuel }
+    private var isDuel: Bool { model.game != .practiceRange }
     private var isWaiting: Bool { isDuel ? duel.waiting : range.waiting }
 
-    private let colorIndex = 0
-    /// Until multiplayer assigns colours, everyone seen is drawn in colour 1 (orange).
+    private var colorIndex: Int { isDuel ? duel.myColor : 0 }
+    /// Whoever the camera sees in the Practice Range is drawn in colour 1 (orange).
     private let otherColorIndex = 1
     /// At most this many shots' worth of effects alive (GUI.md §5.1).
     private let maxShotEffects = 4
@@ -122,7 +122,7 @@ struct MatchView: View {
             .padding(8)
         }
         .overlay {
-            if isDuel { TurnHint(side: duel.turnSide) }
+            if isDuel { TurnHint(duel: duel) }
         }
         .overlay(alignment: .bottomTrailing) {
             // Self view placeholder until F5 decides its drawing (GUI.md §12 #4).
@@ -135,7 +135,7 @@ struct MatchView: View {
         .overlay(alignment: .bottomLeading) {
             if model.debugOverlay {
                 VStack(alignment: .leading, spacing: 8) {
-                    // In a duel the bot does the shooting and recording would get in the way.
+                    // In a duel there is someone to do the shooting, and recording would get in the way.
                     if !isDuel {
                         recorderControls
                         Button("HIT ME") { vitals.takeGunHit() }
@@ -172,7 +172,7 @@ struct MatchView: View {
             addHit(HitFx(id: count, point: gun.lastShotAim, points: 0, bull: false))
         }
         .onChange(of: duel.killCount) { _, count in
-            stamp("BOT DOWN", id: count)
+            stamp(duel.opponentIsBot ? "BOT DOWN" : "GOT 'EM", id: count)
         }
         .onChange(of: gun.dryCount) { _, _ in
             withAnimation(.linear(duration: 0.16)) { pipShake += 1 }
@@ -295,7 +295,8 @@ struct MatchView: View {
             let impactDelay = model.dev.tuning.fxImpactDelayMs / 1000
             ZStack {
                 // People: a disc in the player colour above each neck (PLAN.md §1B.8).
-                ForEach(Array(gun.sightings.enumerated()), id: \.offset) { _, sighting in
+                // In a duel the mark comes from the other phone's pose instead (`PersonScene`).
+                ForEach(Array((isDuel ? [] : gun.sightings).enumerated()), id: \.offset) { _, sighting in
                     PlayerMarker(sighting: sighting, color: Theme.playerColors[otherColorIndex], width: w, height: h)
                 }
 
@@ -359,7 +360,7 @@ struct MatchView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(Theme.playerColors[colorIndex])
+                    .fill(DuelMode.color(colorIndex))
                     .frame(width: 12, height: 12)
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.hudWhite.opacity(0.35)).frame(width: 120, height: 6)

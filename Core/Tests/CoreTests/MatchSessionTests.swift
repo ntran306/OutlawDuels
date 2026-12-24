@@ -254,6 +254,7 @@ private final class Room {
         room.run(0.5)
         #expect(room.guestEvents.last == .rejected(.hostLeft))
         #expect(room.guest.flowEvent(on: .match) == .hostLost)
+        #expect(room.host.flowEvent(on: .match) == .hostLost)
     }
 
     @Test func nobodyAnsweringIsUnreachableAfterFiveSeconds() {

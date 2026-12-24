@@ -177,7 +177,6 @@ final class RecorderModel: ObservableObject {
     private func reset() {
         phase = .idle
         task = nil
-        UIApplication.shared.isIdleTimerDisabled = false
     }
 
     private func begin(preset: RecordingPreset, viewAspect: Double) -> Bool {
@@ -186,7 +185,7 @@ final class RecorderModel: ObservableObject {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let unixMs = Int64(Date().timeIntervalSince1970 * 1000)
         let url = folder.appendingPathComponent("rec_\(unixMs)_\(preset.slug).jsonl")
-        guard let writer = RecordingWriter(url: url, device: Self.deviceModel(), viewAspect: viewAspect, label: preset.slug) else {
+        guard let writer = RecordingWriter(url: url, device: Device.model, viewAspect: viewAspect, label: preset.slug) else {
             status = "COULD NOT CREATE THE FILE"
             Log.message("recording_failed", url.lastPathComponent)
             reset()
@@ -194,7 +193,6 @@ final class RecorderModel: ObservableObject {
         }
         self.writer = writer
         startedAt = ProcessInfo.processInfo.systemUptime
-        UIApplication.shared.isIdleTimerDisabled = true
         pipeline.setRecordHandler { frame, camera in
             writer.append(frame, camera: camera)
         }
@@ -232,12 +230,4 @@ final class RecorderModel: ObservableObject {
         reset()
     }
 
-    /// e.g. "iPhone13,2" for an iPhone 12.
-    private static func deviceModel() -> String {
-        var info = utsname()
-        uname(&info)
-        return withUnsafeBytes(of: &info.machine) { raw in
-            String(decoding: raw.prefix(while: { $0 != 0 }), as: UTF8.self)
-        }
-    }
-}
+    /// e.g. "iPhone13,2" for an iPhone 12.}
