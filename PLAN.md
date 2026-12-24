@@ -346,24 +346,63 @@ drawn in screen space at the fingertip and the lookback aim point.
 
 ### 1B.4 Bot opponent and printed marker
 
-**Bot.** `Core/Sources/Core/Match/BotPlayer.swift` emits a `DevicePoseMsg` at 20 Hz along a
-scripted path in the shared frame and sends it through `LoopbackTransport`.
+**Bot (rewritten 2026-12-24).** `Core/Sources/Core/Match/BotPlayer.swift` is a player like
+any other: it drives the same `MatchClient` (§10.6) as a phone, over `LoopbackTransport`,
+and moves along a scripted path in the shared frame. `BotDuel` (same folder) puts host,
+local player, bot and director together; the app only draws and passes on shots.
 
 | Path | Parameters (T) |
 |---|---|
 | `still` | position |
-| `strafe` | centre, half-width 1.0 m, speed 1.0 m/s |
-| `walkSquare` | side 2.0 m, speed 1.0 m/s |
+| `strafe` (the duel's) | centre 3.0 m in front of the player at the round's start, half-width 1.0 m, speed from the director |
+| `walkSquare` | side 2.0 m |
+
+The bot's gun, as a transition table. `due` is the time of its next shot:
+
+| From | To | Condition | Effect |
+|---|---|---|---|
+| IDLE | WAIT | phase STANDOFF or LIVE, bot ALIVE, an enemy ALIVE | `due` = now + random 1.5–3.5 s, so the player can always draw first |
+| WAIT | RAISE | now >= `due` - telegraph | Rolls hit or miss and locks the aim: at the enemy's head sphere as it is now, or 0.45–0.90 m from its centre for a miss. The arm comes up, on screen and as `isAiming` |
+| RAISE | WAIT | now >= `due` | Fires along the locked line; `due` += interval x random 0.75–1.25, plus `BOT_RELOAD_S` after every 6th shot |
+| any | IDLE | bot not ALIVE, or no enemy ALIVE, or another phase | |
+
+The aim is locked when the arm comes up, so **stepping or ducking more than 0.25 m during
+the telegraph dodges the shot**. That, not the dice alone, decides who is hit. The bot stands
+still while dead and in every phase but STANDOFF and LIVE.
+
+**Director (bot duels only, decided 2026-12-24).** `BotDirector` holds one number, `skill`
+0...1, and turns it into the bot's settings by straight-line interpolation:
+
+| Setting | skill 0 | skill 1 | |
+|---|---|---|---|
+| Interval between shots | 2.4 s | 0.9 s | (T) |
+| Hit chance against a player who stands still | 0.25 | 0.70 | (T) |
+| Telegraph | 0.80 s | 0.35 s | (T) |
+| Strafe speed | 0.6 m/s | 1.4 m/s | (T) |
+
+| Event | Change of `skill` (clamped to 0...1) |
+|---|---|
+| The player kills the bot | +0.10 (T) |
+| The bot kills the player | -0.15 (T) |
+
+It starts at 0.50 (T), is kept between duels (`UserDefaults` key `botSkill`), and the results
+screen shows it as "BOT LEVEL 1–10", so nothing is hidden. **There is no director between
+people:** quietly helping one friend against the other would make a win worth nothing. If
+players of very different skill want to be even, that is an open handicap both see in the
+lobby (fewer starting HP or a higher `resistFloor`), not planned before two phones can play.
 
 | Constant | Value | |
 |---|---|---|
 | Loopback delay / jitter / loss | 20 ms / 10 ms / 2 % | (T) |
-| `BOT_FIRE_INTERVAL_S` | 2.0 | (T) the bot "shoots back" so damage, haptics and the vignette can be tested |
-| `BOT_HIT_CHANCE` | 0.30 | (T) |
+| `BOT_DISTANCE_M` | 3.0 | (T) |
+| `BOT_RELOAD_S` | 1.8 | (T) the player's opening to press |
+| `BOT_KILLCAM_S` | 1.5 | (T) replaces `KILLCAM_S` 5.0 in a bot duel, where there is no clip to watch |
 
-On the device the app runs host, local player and 1–3 bots. A bot is drawn as a 0.25 m
-sphere on a capsule; shots at it use §8 conditions 1 and 2 only (there is no person to
-segment). Bots take damage, die and respawn through the real `LifeStateMachine`.
+On the device the app runs host, local player and one bot. The bot is drawn as a flat-shaded
+outlaw whose head is exactly the 0.25 m hit sphere: what you see is what you can hit. Shots
+at it use §8 conditions 1 and 2 only (there is no person to segment). Bots take damage, die
+and respawn through the real `LifeStateMachine`. Pausing stops the clock that host, bot and
+network share, so nothing moves on.
 
 **Printed marker.** The same `sync_marker.png` printed at 190 mm x 190 mm on A4. The user
 measures the printed width with a ruler and enters it in the app (default 0.190 m). Each
@@ -497,9 +536,9 @@ phones as can be borrowed.
 | Small-message latency | TCP connections set `NWProtocolTCP.Options.noDelay = true`, so a 17-byte `HitMsg` is not held back waiting to be batched. |
 | Bulk data | Killcam clips (Phase 5) travel on a second TCP connection, port 7779, so a 1 MB clip never delays hits, health or state on port 7778. |
 | Stalled client | If a client's unsent TCP data exceeds 256 kB (T) or is older than 3.0 s, the host drops that client; it then follows the reconnect rules of §10.4. |
-| Shot validity | The host accepts a `ShotMsg` only if: the shooter was ALIVE or PROTECTED at `shot.serverTimeMs` (a PROTECTED player's shot counts and ends the protection, §10.3); the target was ALIVE at that time; `now - shot.serverTimeMs` is within -50 to +400 ms (T; see the next row); and (`shooterId`, `shotId`) is not among that shooter's last 64. A death counts from the moment the host applies the killing hit, not from that shot's own time, so a shot fired before the shooter heard of its death still counts and two players can kill each other. |
-| Shot age (to build with the client) | `serverTimeMs` is the lookback aim sample's time, up to 250 ms before the shot (§7.3), so a slow thumb pull leaves only 150 ms of the 400 for the network, less than one TCP retransmission. Raise `NetConfig.shotMaxAgeMs` to 600 (T) = 250 lookback + 350 network; accepted at 590 ms, refused at 610 ms. Pose history stays 1.0 s, which covers it. |
-| Health flicker (to build with the client) | A `RosterMsg` sent just before a hit arrives by TCP after the hit's UDP copy and would raise the victim's health again until the next roster. For 300 ms (T) after applying a `HitMsg`, the client takes the lower of its own hp and the roster's for that target, unless a `LifeStateMsg` moved that player to PROTECTED in between. |
+| Shot validity | The host accepts a `ShotMsg` only if: the shooter was ALIVE or PROTECTED at `shot.serverTimeMs` (a PROTECTED player's shot counts and ends the protection, §10.3); the target was ALIVE at that time; `now - shot.serverTimeMs` is within -50 to +600 ms (T; see the next row); and (`shooterId`, `shotId`) is not among that shooter's last 64. A death counts from the moment the host applies the killing hit, not from that shot's own time, so a shot fired before the shooter heard of its death still counts and two players can kill each other. |
+| Shot age (built 2026-12-24) | `serverTimeMs` is the lookback aim sample's time, up to 250 ms before the shot (§7.3), so a slow thumb pull left only 150 ms of the first limit, 400, for the network, less than one TCP retransmission. `NetConfig.shotMaxAgeMs` is 600 (T) = 250 lookback + 350 network; accepted at 590 ms, refused at 610 ms. Pose history stays 1.0 s, which covers it. |
+| Health flicker (built 2026-12-24) | A `RosterMsg` sent just before a hit arrives by TCP after the hit's UDP copy and would raise the victim's health again until the next roster. For 300 ms (T) after applying a `HitMsg`, the client takes the lower of its own hp and the roster's for that target, unless a `LifeStateMsg` moved that player to PROTECTED in between. |
 | Bad packets | Every decode is bounds-checked and throws; a bad message is dropped and counted, never a crash. |
 | State repair | On connect and reconnect the host sends `WelcomeMsg`, `RosterMsg` and `MatchStateMsg`. During LIVE, `RosterMsg` (health, life state, score for everyone) is resent every 1.0 s, so any missed change heals within a second. |
 | Re-sync | `DevicePoseMsg.flags` bits 1–3 carry the sender's alignment epoch (0–7, +1 on each accepted sync). When a receiver sees it change, it resets that player's position filter (§5.1) and drift offset (§1B.7). |
@@ -1225,7 +1264,7 @@ permission prompt. No Bonjour and no multicast entitlement: joining is by the QR
 | `RosterMsg` | host -> all | TCP | per change + every 1 s during LIVE | 1 + (9 + n) per player (§1B.9) |
 | `ShotMsg` | client -> host | UDP and TCP | per shot, <= 6.7 Hz | 46 |
 | `HitMsg` | host -> all | UDP and TCP | per hit | 17 |
-| `ShotFxMsg` (tracer for others) | host -> all | UDP | per shot | 32 |
+| `ShotFxMsg` (tracer for others) | host -> all but the shooter | UDP | per accepted shot | 32: `shotId` 2, `shooterId` 1, `weapon` 1, `serverTimeMs` 4, `origin` 12, `end` 12 |
 | `LifeStateMsg` | host -> all | TCP | per change | 12 (fields in §12) |
 | `MatchStateMsg` | host -> all | TCP | per change + every 1 s | 25 (fields in §12; flags bit 0 = `useCount`, §10.2) |
 | `SyncPoseMsg` (host pose during §6) | host -> syncing client | UDP, sequenced | 20 Hz | 28 |
@@ -1249,9 +1288,10 @@ Load at 10 players: the host sends 9 x (284 + 31 framing and UDP/IPv4 headers) x
 | LOBBY | SYNC | Host taps Start with >= 2 players and >= 1 per team (Practice Range: skip to COUNTDOWN or STANDOFF alone) |
 | SYNC | COUNTDOWN | Every connected player has an accepted `FrameAlignment` (§6) AND `useCount` (below). A player unsynced after 60 s (T) is moved to spectators. |
 | SYNC | STANDOFF | Every connected player has an accepted `FrameAlignment` AND NOT `useCount` |
+| SYNC | LOBBY | After those 60 s a team has no synced player (added 2026-12-24) |
 | COUNTDOWN | LIVE | 2.4 s elapsed; "3", "2", "1" at 0 / 0.8 / 1.6 s (P, `GUN_COUNTDOWN_S`); a thumb drop before 2.4 s fires nothing |
 | STANDOFF | LIVE | The first accepted shot from any player; that shot counts and the match clock starts at its timestamp |
-| LIVE | END | A team reaches `TDM_KILL_TARGET` = 5 x team size (T; 10 at 2 v 2, 25 at 5 v 5), OR `TDM_TIME_LIMIT_S` 300 (T) elapses, OR a team has 0 connected players for 15 s |
+| LIVE | END | A team reaches `TDM_KILL_TARGET` = 5 x team size (T; 10 at 2 v 2, 25 at 5 v 5), OR `TDM_TIME_LIMIT_S` 300 (T) elapses, OR a team has 0 connected players for 15 s (this one also ends COUNTDOWN and STANDOFF, which would otherwise wait for ever) |
 | END | LOBBY | Final killcam (§11) finishes and 8 s (T) of scoreboard, or host taps Continue |
 | any | MENU | Host lost (§10.4) |
 
@@ -1262,6 +1302,16 @@ STANDOFF weapons are live for everyone with no signal. In the Practice Range the
 toggle is the whole vote.
 
 Killcam and respawn are per-player states (§10.3); the match stays LIVE for everyone else.
+
+As built (2026-12-24, `MatchStateMachine`): the host knows a player has an accepted
+alignment when its first `DevicePoseMsg` arrives, because a phone has nothing to send
+before that; no extra message is needed. It counts until that player disconnects, so a
+rematch needs no new scan. A spectator is a player with `Team.none`: it can neither shoot
+nor be hit, and gets a team again in the next LOBBY. Entering COUNTDOWN or STANDOFF sets
+scores, health and life states back. At the time limit the higher score wins; a tie is a
+draw. When a team is empty the other one wins. Open for 3b: the lobby vote needs a message,
+`LobbyVoteMsg { playerId: UInt8, wantsCount: Bool }`, 2 bytes, TCP, type 17; until then only
+the host's own phone and bots vote (`MatchHost.setVote`).
 
 ### 10.3 Player life state (host is the authority)
 
@@ -1284,11 +1334,16 @@ Killcam and respawn are per-player states (§10.3); the match stays LIVE for eve
 
 Dead players are not tested in §8. There is no physical respawn point in v1 (T).
 
+As built (2026-12-24, `LifeStateMachine`): UNTRACKED and DISCONNECTED lie **over** the other
+four states, whose timers run on underneath. Someone who loses tracking while dead therefore
+comes back into the state the clock has reached, not into a killcam that restarts.
+`TrackingQuality.none` (an interruption, §1B.9) means UNTRACKED at once, `limited` after 1.0 s.
+
 ### 10.4 Connection and tracking loss
 
 | Event | Detection | Action |
 |---|---|---|
-| Client silent | In COUNTDOWN, STANDOFF and LIVE: the host receives no `DevicePoseMsg` from it for 3.0 s. In LOBBY and SYNC, where a phone has no shared frame to send poses in: no message of any kind for 15 s (T; clock pings come every 5 s). In every phase: its TCP connection closes. Only the last is built | Player -> DISCONNECTED: not hittable, slot, team and score kept |
+| Client silent | In COUNTDOWN, STANDOFF and LIVE: the host receives no `DevicePoseMsg` from it for 3.0 s. In LOBBY and SYNC, where a phone has no shared frame to send poses in: no message of any kind for 15 s (T; clock pings come every 5 s). In every phase: its TCP connection closes. Built 2026-12-24 | Player -> DISCONNECTED: not hittable, slot, team and score kept. The host closes the connection, so there is one way back: the next row |
 | Client returns | Reconnects with the same `playerGuid` within 30 s | Restored with its score, to RESPAWNING from COUNTDOWN on and to ALIVE before it; must pass a pose sanity check (position within 20 m of origin) or re-sync |
 | Client gone | DISCONNECTED for > 30 s | Slot freed; team continues short-handed |
 | Host silent | Client receives no host message for 3.0 s | "Reconnecting" overlay; 3 attempts 2.0 s apart |
@@ -1314,6 +1369,32 @@ no laptop); this adds the laptop as an optional host that runs the same host cod
 | When | Phase 4, after a 1 v 1 works phone-hosted in Phase 3b. Earlier, in 3b, if the host phone fails the heat or frame-rate criteria while hosting. |
 | Acceptance | 2 phones plus the laptop host: a duel to 5 completes 3 times in a row; force-quitting one player's app does not end the match and it rejoins in <= 15 s; laptop host CPU < 10 %; pose loss < 2 %; the 10-player load test of Phase 4 passes against it. |
 | (U) | Windows Firewall must allow inbound UDP 7777 and TCP 7778 for `OutlawHost` (Windows asks on first run); Swift socket code on Windows is untested here. |
+
+### 10.6 The phone's side: `MatchClient` (2026-12-24)
+
+`Core/Sources/Core/Match/MatchClient.swift` is the other half of `MatchHost`: every phone
+and every bot runs one. Like the host it knows only a `Transport` and a clock.
+
+```swift
+public final class MatchClient {
+    public init(transport: any Transport, time: any TimeSource, matchId: UInt32, playerGuid: UUID, name: String,
+                sharesHostClock: Bool, tuning: Tuning)   // sharesHostClock: this phone is the host, offset 0 (§5)
+    public func join()
+    public func tick()                                   // every frame: clock pings, the 20 Hz pose
+    public func setPose(_ pose: Pose, tracking: TrackingQuality, isAiming: Bool)      // shared frame
+    public func shoot(_ ray: Ray, atSec: Double, surface: SurfaceHit?) -> ShotResult? // nil = may not shoot now
+    public func pose(of: UInt8, atSec: Double) -> Pose?  // §5.1: interpolated, predicted <= 250 ms
+    public var me: RosterEntry?
+    public var players: [RosterEntry]                    // with the health flicker rule of §1B.9
+    public var matchState: MatchStateMsg?
+    public var onEvent: ((ClientEvent) -> Void)?         // joined, rejected, closed, hit, shotFx, life, match
+}
+```
+
+The shooter's own hit test (§8 condition 1) runs in `shoot`, on every living enemy's head
+sphere at `atSec`; the host repeats it from its own `PoseHistory` with radius 1.25 m, and with
+the 1.0–30 m range widened by the same 1.0 m margin. Left for 3b: the three reconnect
+attempts of §10.4 (they need a transport that can dial again) and §8 conditions 2 and 3.
 
 ---
 

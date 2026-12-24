@@ -20,6 +20,8 @@ final class AppModel: ObservableObject {
     let arHolder = ARViewHolder()
     /// The Practice Range round (PLAN.md §13.1).
     let range: PracticeRangeMode
+    /// The duel against the bot (PLAN.md §1B.4).
+    let duel: BotDuelMode
 
     // What is on screen.
     @Published private(set) var screen: Screen = .launch
@@ -69,6 +71,7 @@ final class AppModel: ObservableObject {
     }
 
     var useCount: Bool { flow.useCount }
+    var game: GameKind { flow.game }
 
     private static let debugKey = "debugOverlay"
     private static let practiceCountKey = "practiceCount"
@@ -94,6 +97,8 @@ final class AppModel: ObservableObject {
         vitals = PlayerVitals(audio: audioPlayer, haptics: hapticsPlayer, tuning: { devClient.tuning })
         recorder = RecorderModel(pipeline: gun.pipeline, dev: devClient, audio: audioPlayer, tuning: { devClient.tuning })
         range = PracticeRangeMode(holder: arHolder, audio: audioPlayer, tuning: { devClient.tuning })
+        duel = BotDuelMode(
+            holder: arHolder, audio: audioPlayer, gun: gun, vitals: vitals, tuning: { devClient.tuning })
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
         practiceCount = useCount
         _ = flow.handle(.setUseCount(useCount))
@@ -105,7 +110,18 @@ final class AppModel: ObservableObject {
         Log.event("fonts_loaded", fonts)
 
         range.onRoundOver = { [weak self] in self?.send(.roundEnded) }
-        gun.onShotFired = { [weak self] aim, ray in self?.range.handleShot(aim: aim, ray: ray) }
+        gun.onShotFired = { [weak self] aim, ray, aimedAt in
+            guard let self else { return }
+            switch self.game {
+            case .practiceRange: self.range.handleShot(aim: aim, ray: ray)
+            case .botDuel: self.duel.handleShot(aim: aim, ray: ray, aimedAtSec: aimedAt)
+            }
+        }
+        duel.currentScreen = { [weak self] in
+            guard let self, !self.inTransition else { return nil }
+            return self.screen
+        }
+        duel.onFlowEvent = { [weak self] event in self?.send(event) }
 
         gun.pipeline.setBarcodeHandler { [weak self] payloads in
             Task { @MainActor in self?.handleScanned(payloads) }
@@ -146,7 +162,7 @@ final class AppModel: ObservableObject {
         switch event {
         case .launchFinished:
             audio.play(.uiWhoosh)
-        case .tapPractice, .tapSettings, .tapHost, .tapJoin:
+        case .tapPractice, .tapBotDuel, .tapSettings, .tapHost, .tapJoin:
             audio.play(.uiTap)
             audio.play(.uiWhoosh)
         case .tapBack, .tapResume, .tapLeave, .tapMenu:
@@ -155,9 +171,45 @@ final class AppModel: ObservableObject {
             audio.play(.uiConfirm)
         case .tapPause:
             audio.play(.uiTap)
+        case .died:
+            audio.play(.stingDown)
+        case .respawned:
+            audio.play(.cock)
         default:
             break
         }
+    }
+
+    // MARK: The game on the match screen
+
+    private func updateGame(from: Screen, to: Screen) {
+        switch game {
+        case .practiceRange: updateRange(from: from, to: to)
+        case .botDuel: updateDuel(from: from, to: to)
+        }
+    }
+
+    /// | From | To | Duel |
+    /// |---|---|---|
+    /// | any | countdown | a new duel with the count |
+    /// | briefing or results | match | a new duel; the first shot starts it |
+    /// | match | pause | stop its clock |
+    /// | pause | match | go on |
+    /// | any | menu | end it |
+    private func updateDuel(from: Screen, to: Screen) {
+        switch (from, to) {
+        case (_, .countdown): duel.begin(useCount: true)
+        case (.practiceBriefing, .match), (.results, .match): duel.begin(useCount: false)
+        case (.match, .pause): duel.pause()
+        case (.pause, .match): duel.resume()
+        case (_, .menu): duel.end()
+        default: break
+        }
+    }
+
+    /// The app is leaving the screen: nobody should be shot meanwhile.
+    func appWentToBackground() {
+        if screen == .match { send(.tapPause) }
     }
 
     // MARK: Practice Range round (PLAN.md §13.1)
@@ -336,7 +388,7 @@ final class AppModel: ObservableObject {
         previousScreen = screen
         screen = to
         gun.weaponsLive = (to == .match)
-        updateRange(from: previousScreen, to: to)
+        updateGame(from: previousScreen, to: to)
         gun.pipeline.setMode(to == .join ? .scan : .play)
     }
 

@@ -5,6 +5,7 @@ import SwiftUI
 /// then the content of the current screen. No `NavigationStack`.
 struct RootView: View {
     @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -45,6 +46,9 @@ struct RootView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .preferredColorScheme(.dark)
         .onAppear { Log.event("app_started") }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.appWentToBackground() }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -55,12 +59,18 @@ struct RootView: View {
         case .practiceBriefing: PracticeBriefingView(model: model)
         case .countdown: CountdownView(model: model)
         case .match:
-            MatchView(model: model, gun: model.gun, vitals: model.vitals, recorder: model.recorder, range: model.range)
+            MatchView(model: model, gun: model.gun, vitals: model.vitals, recorder: model.recorder, range: model.range, duel: model.duel)
         case .pause: PauseView(model: model)
         case .lobby: LobbyView(model: model)
         case .join: JoinScanView(model: model)
-        case .results: ResultsView(model: model, range: model.range)
-        case .sync, .dead: EmptyView()   // Phase 3
+        case .results:
+            if model.game == .botDuel {
+                DuelResultsView(model: model, duel: model.duel)
+            } else {
+                ResultsView(model: model, range: model.range)
+            }
+        case .dead: DeadView(duel: model.duel)
+        case .sync: EmptyView()   // Phase 3b
         }
     }
 }

@@ -19,10 +19,10 @@ public enum CameraFacing: UInt8, Sendable, CaseIterable { case rear = 0, front }
 
 /// First byte of every message. `hello` and `joinReject` must keep their numbers in every
 /// protocol version, or a version mismatch could not be reported.
-/// Kept free: 14 `ShotFxMsg`, 15 `SyncPoseMsg`, 16 `KillcamChunkMsg`.
+/// Kept free: 15 `SyncPoseMsg`, 16 `KillcamChunkMsg`, 17 `LobbyVoteMsg`.
 public enum MsgType: UInt8, Sendable, CaseIterable {
     case hello = 1, welcome, joinReject, roster, devicePose, poseBatch, shot, hit
-    case lifeState, matchState, clockPing, clockPong, killcamClipHeader
+    case lifeState, matchState, clockPing, clockPong, killcamClipHeader, shotFx
 }
 
 public protocol WireMessage: Sendable, Equatable {
@@ -415,6 +415,48 @@ public struct HitMsg: WireMessage {
         killed = try r.readBool()
         serverTimeMs = try r.readUInt32()
         hitPoint = try r.readCentimetres()
+    }
+}
+
+/// host -> all but the shooter, for every accepted shot: the tracer and the bang. 32 bytes:
+/// 2+1+1+4+12+12. PLAN.md §10.1.
+public struct ShotFxMsg: WireMessage {
+    public static let msgType = MsgType.shotFx
+
+    public var shotId: UInt16
+    public var shooterId: UInt8
+    public var weapon: WeaponKind
+    public var serverTimeMs: UInt32
+    /// Shared frame, metres.
+    public var origin: Vec3
+    /// Where the shot ended.
+    public var end: Vec3
+
+    public init(shotId: UInt16, shooterId: UInt8, weapon: WeaponKind, serverTimeMs: UInt32, origin: Vec3, end: Vec3) {
+        self.shotId = shotId
+        self.shooterId = shooterId
+        self.weapon = weapon
+        self.serverTimeMs = serverTimeMs
+        self.origin = origin
+        self.end = end
+    }
+
+    public func write(to w: inout ByteWriter) {
+        w.write(shotId)
+        w.write(shooterId)
+        w.write(weapon)
+        w.write(serverTimeMs)
+        w.write(origin)
+        w.write(end)
+    }
+
+    public init(from r: inout ByteReader) throws(CodecError) {
+        shotId = try r.readUInt16()
+        shooterId = try r.readPlayerId()
+        weapon = try r.readEnum(WeaponKind.self)
+        serverTimeMs = try r.readUInt32()
+        origin = try r.readVec3()
+        end = try r.readVec3()
     }
 }
 

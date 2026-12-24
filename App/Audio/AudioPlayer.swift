@@ -194,7 +194,8 @@ final class AudioPlayer {
     /// Plays a random variant, never the one played last for that sound, at a random pitch
     /// within `pitchJitter`. `semitones` raises the pitch by exact steps instead (capped at
     /// `maxSemitones`): the jitter spans a whole semitone, so it would hide a one-step rise.
-    func play(_ sound: Sound, semitones: Int = 0) {
+    /// `gain` scales the sound's own volume, for something further away.
+    func play(_ sound: Sound, semitones: Int = 0, gain: Float = 1) {
         guard let variants = buffers[sound], !variants.isEmpty, !voices.isEmpty else { return }
         if !engine.isRunning { startEngine() }
         guard engine.isRunning else { return }
@@ -202,13 +203,14 @@ final class AudioPlayer {
         let voice = voices[nextVoice]
         nextVoice = (nextVoice + 1) % voices.count
         voice.varispeed.rate = rate(for: sound, semitones: semitones)
-        voice.player.volume = sound.volume
+        voice.player.volume = sound.volume * gain
         voice.player.scheduleBuffer(
             variants[pickVariant(of: sound, count: variants.count)],
             at: nil, options: .interrupts, completionHandler: nil)
         voice.player.play()
 
-        if sound == .shot { play(.cylinder) }
+        // Only one's own revolver is close enough to hear the ratchet.
+        if sound == .shot, gain == 1 { play(.cylinder) }
     }
 
     private func rate(for sound: Sound, semitones: Int) -> Float {

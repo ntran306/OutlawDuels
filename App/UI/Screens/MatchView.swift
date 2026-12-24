@@ -10,6 +10,7 @@ struct MatchView: View {
     @ObservedObject var vitals: PlayerVitals
     @ObservedObject var recorder: RecorderModel
     @ObservedObject var range: PracticeRangeMode
+    @ObservedObject var duel: BotDuelMode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var drawOpacity = 0.0
@@ -23,6 +24,10 @@ struct MatchView: View {
     @State private var hits: [HitFx] = []
     /// The hit whose bullseye stamp is showing; at most one at a time.
     @State private var stampId: Int?
+    @State private var stampText = "BULLSEYE"
+
+    private var isDuel: Bool { model.game == .botDuel }
+    private var isWaiting: Bool { isDuel ? duel.waiting : range.waiting }
 
     private let colorIndex = 0
     /// Until multiplayer assigns colours, everyone seen is drawn in colour 1 (orange).
@@ -47,15 +52,15 @@ struct MatchView: View {
                         .tracking(13 * 0.20)
                         .foregroundStyle(Theme.hudWhite)
                         .hudShadow()
-                        .opacity(range.waiting && gun.hint == nil ? 1 : 0)
-                        .animation(.easeOut(duration: 0.15), value: range.waiting && gun.hint == nil)
+                        .opacity(isWaiting && gun.hint == nil ? 1 : 0)
+                        .animation(.easeOut(duration: 0.15), value: isWaiting && gun.hint == nil)
                         .position(x: geo.size.width / 2, y: geo.size.height * 0.16)
                 }
                 .allowsHitTesting(false)
             }
             if let stampId {
                 GeometryReader { geo in
-                    BullseyeStamp()
+                    BullseyeStamp(text: stampText)
                         .id(stampId)
                         .position(x: geo.size.width / 2, y: geo.size.height * 0.27)
                 }
@@ -79,7 +84,9 @@ struct MatchView: View {
         .overlay(alignment: .top) {
             // Below the health block and the menu button, so nothing overlaps at any width.
             VStack(spacing: 8) {
-                if range.active {
+                if isDuel {
+                    DuelStatus(duel: duel)
+                } else if range.active {
                     HStack(spacing: 10) {
                         Text("\(roundSeconds) S   SCORE \(range.score)")
                             .font(Theme.hudNumber)
@@ -114,6 +121,9 @@ struct MatchView: View {
             .accessibilityLabel("Menu")
             .padding(8)
         }
+        .overlay {
+            if isDuel { TurnHint(side: duel.turnSide) }
+        }
         .overlay(alignment: .bottomTrailing) {
             // Self view placeholder until F5 decides its drawing (GUI.md §12 #4).
             RoundedRectangle(cornerRadius: 8)
@@ -125,11 +135,13 @@ struct MatchView: View {
         .overlay(alignment: .bottomLeading) {
             if model.debugOverlay {
                 VStack(alignment: .leading, spacing: 8) {
-                    recorderControls
-                    // Stand-in for incoming fire until a bot or another player exists (GUI.md §5.1).
-                    Button("HIT ME") { vitals.takeGunHit() }
-                        .buttonStyle(ThemeButtonStyle(kind: .secondary))
-                        .frame(width: 120)
+                    // In a duel the bot does the shooting and recording would get in the way.
+                    if !isDuel {
+                        recorderControls
+                        Button("HIT ME") { vitals.takeGunHit() }
+                            .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                            .frame(width: 120)
+                    }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(trackingLine)
                         Text(measuresLine)
@@ -153,15 +165,14 @@ struct MatchView: View {
             addShot(count)
         }
         .onChange(of: range.hitCount) { _, count in
-            let fx = HitFx(id: count, point: gun.lastShotAim, points: range.lastHitPoints, bull: range.lastHitWasBull)
-            hits.append(fx)
-            if hits.count > maxShotEffects { hits.removeFirst(hits.count - maxShotEffects) }
-            if fx.bull { stampId = fx.id }
-            Task {
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                hits.removeAll { $0.id == fx.id }
-                if stampId == fx.id { stampId = nil }
-            }
+            addHit(HitFx(id: count, point: gun.lastShotAim, points: range.lastHitPoints, bull: range.lastHitWasBull))
+            if range.lastHitWasBull { stamp("BULLSEYE", id: count) }
+        }
+        .onChange(of: duel.hitCount) { _, count in
+            addHit(HitFx(id: count, point: gun.lastShotAim, points: 0, bull: false))
+        }
+        .onChange(of: duel.killCount) { _, count in
+            stamp("BOT DOWN", id: count)
         }
         .onChange(of: gun.dryCount) { _, _ in
             withAnimation(.linear(duration: 0.16)) { pipShake += 1 }
@@ -218,6 +229,24 @@ struct MatchView: View {
     }
 
     // MARK: Effects
+
+    private func addHit(_ fx: HitFx) {
+        hits.append(fx)
+        if hits.count > maxShotEffects { hits.removeFirst(hits.count - maxShotEffects) }
+        Task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            hits.removeAll { $0.id == fx.id }
+        }
+    }
+
+    private func stamp(_ text: String, id: Int) {
+        stampText = text
+        stampId = id
+        Task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            if stampId == id { stampId = nil }
+        }
+    }
 
     private func addShot(_ count: Int) {
         let fx = ShotFx(
@@ -290,9 +319,11 @@ struct MatchView: View {
                 ForEach(hits) { fx in
                     HitMarker(bull: fx.bull)
                         .position(point(fx.point, w, h))
-                    PointsFloat(points: fx.points, bull: fx.bull)
-                        .position(point(fx.point, w, h))
-                        .offset(y: -30)
+                    if fx.points > 0 {
+                        PointsFloat(points: fx.points, bull: fx.bull)
+                            .position(point(fx.point, w, h))
+                            .offset(y: -30)
+                    }
                 }
 
                 // Reticle at the smoothed fingertip; the sun ring closes as the thumb drops.

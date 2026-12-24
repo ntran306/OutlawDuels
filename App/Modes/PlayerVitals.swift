@@ -1,8 +1,8 @@
 import Core
 import SwiftUI
 
-/// The local player's health and the hit-taken effects (docs/GUI.md §5.1). Until a bot or
-/// another player exists, hits come only from the HIT ME debug button.
+/// The local player's health and the hit-taken effects (docs/GUI.md §5.1). In a duel the host
+/// decides the health; in the Practice Range hits come only from the HIT ME debug button.
 @MainActor
 final class PlayerVitals: ObservableObject {
     @Published private(set) var hp: Int
@@ -40,15 +40,7 @@ final class PlayerVitals: ObservableObject {
         let dealt = health.takeHit(base: t.gunBaseDamage, resistFloor: t.resistFloor)
         guard dealt > 0 else { return }
         hp = health.hp
-        lastPulsePeak = HitEffects.hitPulsePeak(
-            hpAfter: hp, maxHp: maxHp, base: t.fxHitPulseBase, lowBoost: t.fxHitPulseLowBoost)
-        hitCount += 1
-        audio.play(.hurt)
-        haptics.hitTaken(intensity: HitEffects.hitHapticIntensity(hpAfter: hp, maxHp: maxHp))
-        Log.event("hit_taken", [
-            "damage": Double(dealt), "hpBefore": Double(before), "hp": Double(hp),
-            "pulse": lastPulsePeak, "vignette": lowHealthOpacity,
-        ])
+        showHit(damage: dealt, before: before)
 
         if health.isDead {
             Log.event("died")
@@ -59,6 +51,26 @@ final class PlayerVitals: ObservableObject {
                 self?.restore()
             }
         }
+    }
+
+    /// A hit the host has already counted (PLAN.md §1A.3). Coming back is the host's too.
+    func takeHit(damage: Int, hpAfter: Int) {
+        let before = hp
+        hp = min(hp, max(0, hpAfter))
+        showHit(damage: damage, before: before)
+    }
+
+    private func showHit(damage: Int, before: Int) {
+        let t = tuning()
+        lastPulsePeak = HitEffects.hitPulsePeak(
+            hpAfter: hp, maxHp: maxHp, base: t.fxHitPulseBase, lowBoost: t.fxHitPulseLowBoost)
+        hitCount += 1
+        audio.play(.hurt)
+        haptics.hitTaken(intensity: HitEffects.hitHapticIntensity(hpAfter: hp, maxHp: maxHp))
+        Log.event("hit_taken", [
+            "damage": Double(damage), "hpBefore": Double(before), "hp": Double(hp),
+            "pulse": lastPulsePeak, "vignette": lowHealthOpacity,
+        ])
     }
 
     func restore() {

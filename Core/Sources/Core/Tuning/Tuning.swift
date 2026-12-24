@@ -121,8 +121,24 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var loopbackDelayMs: Double = 20
     public var loopbackJitterMs: Double = 10
     public var loopbackLossPct: Double = 2
-    public var botFireIntervalS: Double = 2.0
-    public var botHitChance: Double = 0.30
+    public var botDistanceM: Double = 3.0
+    public var botStrafeHalfM: Double = 1.0
+    public var botReloadS: Double = 1.8
+    public var botKillcamS: Double = 1.5
+    public var botDrawMinS: Double = 1.5
+    public var botDrawMaxS: Double = 3.5
+    // The director's ends: `Easy` at skill 0, `Hard` at skill 1.
+    public var botIntervalEasyS: Double = 2.4
+    public var botIntervalHardS: Double = 0.9
+    public var botHitEasy: Double = 0.25
+    public var botHitHard: Double = 0.70
+    public var botTelegraphEasyS: Double = 0.80
+    public var botTelegraphHardS: Double = 0.35
+    public var botSpeedEasyMs: Double = 0.6         // m / s
+    public var botSpeedHardMs: Double = 1.4         // m / s
+    public var botSkillStart: Double = 0.50
+    public var botSkillUp: Double = 0.10            // the player killed the bot
+    public var botSkillDown: Double = 0.15          // the bot killed the player
 
     // §1B.7 camera-based correction
     public var bodyPoseHz: Double = 10

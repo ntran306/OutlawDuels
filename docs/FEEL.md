@@ -105,6 +105,7 @@ always leads. Hit sounds play 60 ms after the shot (travel feel at 5 m).
 | Target hit reaction | The disc flashes `cream` for 50 ms, kicks back 0.08 m along its normal and tips 25° before shrinking (replaces the plain shrink) | Next pass |
 | Quick-draw score | In standoff rounds, time from "the round opened" to the first hit is shown on the results screen as "DRAW 0.62 S" — a duelling stat that rewards speed | Next pass |
 | Smoke wisp | After a shot the fingertip trails 2 irregular smoke blobs for 600 ms that follow the finger (smoothed aim) and rise 30 pt | Next pass |
+| Announcer (proposed 2026-12-24) | Short written calls stamped like BULLSEYE, one at a time, each at most once per duel: first hit of the duel "FIRST HIT"; a side one kill from winning "MATCH POINT"; level again from 2 or more kills behind "BACK IN IT"; 30 s left "30 SECONDS". Text and an existing sting only: no recorded voice, so nothing to license and nothing that talks over the shots. Decided in `Core` from `HitMsg` and `MatchStateMsg`, so it works the same against the bot and against people | After the first bot duel on the phone |
 | Fan the hammer | Three shots within 600 ms give a "FAN!" stamp and a quicker cylinder spin; pure flavour | Later |
 
 ## 5. Easy to learn

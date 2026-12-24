@@ -33,7 +33,8 @@ final class FingerGunModel: ObservableObject {
 
     /// Called with the aimed point (viewport units) of every shot that leaves, and, when
     /// `Tuning.aimRoomSpace` is on, the room-space shot ray of PLAN.md §1B.2 (local frame).
-    var onShotFired: ((Vec2, Ray?) -> Void)?
+    /// Last, when it was aimed (`ARFrame.timestamp`): a moving target counts where it was then.
+    var onShotFired: ((_ aim: Vec2, _ ray: Ray?, _ aimedAtSec: Double) -> Void)?
 
     /// Shots count only while this is true (the match screen; not the countdown or pause).
     var weaponsLive = false {
@@ -171,8 +172,10 @@ final class FingerGunModel: ObservableObject {
 
         for event in snapshot.events where event == .shot {
             let aimed = snapshot.shotAim ?? filtered ?? Vec2(0.5, 0.5)
-            let ray = appliedTuning.aimRoomSpace ? roomAim.shotRay(nowSec: time) : nil
-            fire(at: aimed, muzzle: filtered ?? aimed, ray: ray, snapshot: snapshot)
+            let room = appliedTuning.aimRoomSpace ? roomAim.lookbackSample(nowSec: time) : nil
+            fire(
+                at: aimed, muzzle: filtered ?? aimed, ray: room?.ray,
+                aimedAt: room?.timeSec ?? snapshot.shotAimSec ?? time, snapshot: snapshot)
         }
         if weaponsLive, snapshot.events.contains(.cock), time - lastReloadTime >= Self.reloadSoundSec {
             audio.play(.cock)
@@ -208,7 +211,7 @@ final class FingerGunModel: ObservableObject {
         return PortraitCamera(camera: camera, viewAspect: pipeline.currentViewAspect())
     }
 
-    private func fire(at point: Vec2, muzzle: Vec2, ray: Ray?, snapshot: GunSnapshot) {
+    private func fire(at point: Vec2, muzzle: Vec2, ray: Ray?, aimedAt: Double, snapshot: GunSnapshot) {
         guard weaponsLive else { return }
         switch magazine.fire() {
         case .fired(let remaining):
@@ -218,7 +221,7 @@ final class FingerGunModel: ObservableObject {
             shotCount += 1
             audio.play(.shot)
             haptics.shot()
-            onShotFired?(point, ray)
+            onShotFired?(point, ray, aimedAt)
             var fields: [String: Double] = [
                 "x": Double(point.x), "y": Double(point.y), "rounds": Double(remaining), "room": ray == nil ? 0 : 1,
             ]

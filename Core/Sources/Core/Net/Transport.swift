@@ -49,7 +49,7 @@ extension MsgType {
         switch self {
         case .hello, .welcome, .joinReject, .roster, .lifeState, .matchState, .killcamClipHeader: .reliable
         case .devicePose, .poseBatch: .sequenced
-        case .clockPing, .clockPong: .unreliable
+        case .clockPing, .clockPong, .shotFx: .unreliable
         // Not sequenced: a late shot is a different shot, not an old version of the newest.
         case .shot, .hit: .both
         }

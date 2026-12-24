@@ -121,6 +121,8 @@ public struct GunSnapshot: Sendable, Equatable {
     public var handAbsent: Bool
     /// On a `shot` event: the aim point chosen by the lookback rule. Otherwise nil.
     public var shotAim: Vec2?
+    /// On a `shot` event: the time of that aim point, when the target must have been there.
+    public var shotAimSec: Double?
     /// On a `shot` event: time of the first pulled frame, so latency measured from it
     /// includes the confirmation frames.
     public var pullStartSec: Double?
@@ -176,6 +178,7 @@ public struct GunTrigger: Sendable {
         let shapeOn = m.straight >= config.straightOn && m.curl <= config.curlOn
         let shapeOff = m.straight < config.straightOff || m.curl > config.curlOff
         var shotAim: Vec2?
+        var shotAimSec: Double?
         var pullStartSec: Double?
 
         if state != .none {
@@ -208,7 +211,7 @@ public struct GunTrigger: Sendable {
                 resetCounters()
                 lastShotSec = nowSec
                 pullStartSec = pullStart
-                shotAim = lookbackAim(nowSec: nowSec, current: fingertip)
+                (shotAim, shotAimSec) = lookbackAim(nowSec: nowSec, current: fingertip)
                 events.append(.shot)
             }
         case .fired:
@@ -224,18 +227,18 @@ public struct GunTrigger: Sendable {
         let travel = span > 0 ? max(0, min(1, (config.triggerReset - m.trigger) / span)) : 0
         return GunSnapshot(
             state: state, events: events, measures: m, triggerTravel: state == .none ? 0 : travel,
-            handAbsent: false, shotAim: shotAim, pullStartSec: pullStartSec)
+            handAbsent: false, shotAim: shotAim, shotAimSec: shotAimSec, pullStartSec: pullStartSec)
     }
 
     /// Lookback rule: the newest sample in the last 250 ms whose trigger is fully cocked
     /// (in [reset, glitch]); failing that the oldest sample in the window; failing that
     /// the current one. Dropping the thumb jerks the hand, so the firing frame is not used.
-    private func lookbackAim(nowSec: Double, current: Vec2) -> Vec2 {
+    private func lookbackAim(nowSec: Double, current: Vec2) -> (Vec2, Double) {
         let window = history.filter { nowSec - $0.timeSec <= config.aimLookbackMaxSec }
         if let cocked = window.last(where: { $0.trigger >= config.triggerReset && $0.trigger <= config.triggerGlitch }) {
-            return cocked.aim
+            return (cocked.aim, cocked.timeSec)
         }
-        return window.first?.aim ?? current
+        return window.first.map { ($0.aim, $0.timeSec) } ?? (current, nowSec)
     }
 
     private mutating func toNone() {

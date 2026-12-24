@@ -39,6 +39,20 @@ import Testing
         #expect(step(menu, .tapPractice) == FlowStep(to: .practiceBriefing, kind: .sunSlide))
     }
 
+    @Test func theMenuChoosesTheGame() {
+        #expect(briefing.game == .practiceRange)
+        var f = flow(.launchFinished, .tapBotDuel)
+        #expect(f.screen == .practiceBriefing && f.game == .botDuel)
+        for e in [FlowEvent.tapStart, .cameraReady, .tapPause, .tapResume, .roundEnded, .tapAgain] { _ = f.handle(e) }
+        #expect(f.screen == .match && f.game == .botDuel)
+    }
+
+    @Test func aDuelCanEndWhileDead() {
+        var f = match
+        _ = f.handle(.died)
+        #expect(f.handle(.roundEnded) == FlowStep(to: .results, kind: .scrimIn))
+    }
+
     @Test func menuToSettings() {
         #expect(step(menu, .tapSettings) == FlowStep(to: .settings, kind: .sunSlide))
     }
@@ -201,13 +215,13 @@ import Testing
 
     @Test func eventsNotInTheTableAreIgnored() {
         let all: [FlowEvent] = [
-            .launchFinished, .tapPractice, .tapHost, .tapJoin, .tapSettings, .tapBack, .tapStart, .cameraReady,
+            .launchFinished, .tapPractice, .tapBotDuel, .tapHost, .tapJoin, .tapSettings, .tapBack, .tapStart, .cameraReady,
             .countdownFinished, .roundEnded, .tapAgain, .tapMenu, .tapPause, .tapResume, .tapLeave, .allSynced,
             .died, .respawned, .hostLost, .codeScanned,
         ]
         let allowed: [(AppFlow, [FlowEvent])] = [
             (AppFlow(), [.launchFinished]),
-            (menu, [.tapPractice, .tapHost, .tapJoin, .tapSettings]),
+            (menu, [.tapPractice, .tapBotDuel, .tapHost, .tapJoin, .tapSettings]),
             (flow(.launchFinished, .tapSettings), [.tapBack]),
             (briefing, [.tapBack, .tapStart]),
             (lobby, [.tapBack, .tapStart]),

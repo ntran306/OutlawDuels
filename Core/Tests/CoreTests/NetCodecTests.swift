@@ -59,6 +59,8 @@ private struct MessageMaker {
             return .clockPong(ClockPongMsg(t0: Double.random(in: 0...1e6, using: &rng), serverTimeSec: Double.random(in: 0...1e6, using: &rng)))
         case .killcamClipHeader:
             return .killcamClipHeader(KillcamClipHeader(clipId: u16(), ownerId: id(), victimId: id(), shotId: u16(), widthPx: 270, heightPx: 480, fps: 15, frameCount: 75, endServerTimeMs: u32(), totalBytes: u32(), chunkCount: u16()))
+        case .shotFx:
+            return .shotFx(ShotFxMsg(shotId: u16(), shooterId: id(), weapon: pick(WeaponKind.self), serverTimeMs: u32(), origin: vec(), end: vec()))
         }
     }
 }
@@ -91,6 +93,7 @@ private final class StubTransport: Transport {
         case .clockPing: 9
         case .clockPong: 16
         case .killcamClipHeader: 22
+        case .shotFx: 32
         }
     }
 
@@ -196,7 +199,7 @@ private final class StubTransport: Transport {
             current = (0..<Int.random(in: 0...300, using: &rng)).map { _ in UInt8.random(in: 0...255, using: &rng) }
             // Half of them get a known type and short length, to reach the field checks.
             if i % 2 == 0 {
-                current = [UInt8.random(in: 1...13, using: &rng)] + current.prefix(Int.random(in: 0...60, using: &rng))
+                current = [UInt8.random(in: 1...14, using: &rng)] + current.prefix(Int.random(in: 0...60, using: &rng))
             }
             transport.onReceive?(1, current, false)
             // The same bytes as a TCP frame with a true length, so decoding gets past it.

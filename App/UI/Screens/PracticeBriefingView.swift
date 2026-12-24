@@ -1,14 +1,32 @@
 import SwiftUI
 
-/// Practice Range briefing (GUI.md §4): three steps, the count toggle, Start.
+/// Briefing of the Practice Range and the bot duel (GUI.md §4): three steps, the count
+/// toggle, Start.
 struct PracticeBriefingView: View {
     @ObservedObject var model: AppModel
 
-    private let steps = [
-        "Point your finger gun at a target, thumb up.",
-        "Drop your thumb to fire.",
-        "Take your hand out of view to reload.",
-    ]
+    private var isDuel: Bool { model.game == .botDuel }
+
+    private var steps: [String] {
+        isDuel
+            ? [
+                "Aim for the head. The bot stands 3 m in front of you.",
+                "When its arm comes up, step aside: it fires where you were.",
+                "First to 5 wins. It gets better when you win.",
+            ]
+            : [
+                "Point your finger gun at a target, thumb up.",
+                "Drop your thumb to fire.",
+                "Take your hand out of view to reload.",
+            ]
+    }
+
+    /// The line under the steps, or nil before the first game.
+    private var record: String? {
+        if isDuel { return "BOT LEVEL \(model.duel.savedLevel)" }
+        let best = UserDefaults.standard.integer(forKey: "practiceBest")
+        return best > 0 ? "BEST \(best)" : nil
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -24,7 +42,7 @@ struct PracticeBriefingView: View {
                 .padding(.top, top)
                 .reveal(model, 0)
 
-                Text("PRACTICE RANGE")
+                Text(isDuel ? "DUEL THE BOT" : "PRACTICE RANGE")
                     .font(Theme.title)
                     .tracking(28 * 0.02)
                     .foregroundStyle(Theme.cream)
@@ -49,8 +67,8 @@ struct PracticeBriefingView: View {
                 }
                 .padding(.top, Theme.s6)
 
-                if UserDefaults.standard.integer(forKey: "practiceBest") > 0 {
-                    Text("BEST \(UserDefaults.standard.integer(forKey: "practiceBest"))")
+                if let record {
+                    Text(record)
                         .font(Theme.caption)
                         .tracking(13 * 0.20)
                         .foregroundStyle(Theme.cream)

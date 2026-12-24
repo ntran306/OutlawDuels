@@ -19,6 +19,33 @@ public final class ManualTime: TimeSource {
     public func advance(by seconds: Double) { nowSec += max(0, seconds) }
 }
 
+/// Another clock that can be stopped: everything that runs on it stands still while the game
+/// is paused, and no time has passed for it afterwards.
+public final class PausableTime: TimeSource {
+    private let base: any TimeSource
+    private var behindSec = 0.0
+    private var pausedAt: Double?
+
+    public init(_ base: any TimeSource) { self.base = base }
+
+    public var isPaused: Bool { pausedAt != nil }
+    public var nowSec: Double { fromBase(pausedAt ?? base.nowSec) }
+
+    /// A time of the base clock, e.g. a camera frame's timestamp, on this one.
+    public func fromBase(_ seconds: Double) -> Double { seconds - behindSec }
+
+    public func pause() { pausedAt = pausedAt ?? base.nowSec }
+
+    public func resume() {
+        guard let since = pausedAt else { return }
+        pausedAt = nil
+        skip(base.nowSec - since)
+    }
+
+    /// Makes `seconds` that have passed not count, e.g. while the app was in the background.
+    public func skip(_ seconds: Double) { behindSec += max(0, seconds) }
+}
+
 /// `serverTimeMs`: host uptime in milliseconds as `UInt32`, wrapping after 49.7 days (§5).
 public enum ServerTime {
     /// 0 for a time that is not finite or beyond +/- 1e12 s.

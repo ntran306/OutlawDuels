@@ -15,6 +15,9 @@ public enum ShotReject: String, Sendable, CaseIterable {
     /// The shooter's own team, or the shooter.
     case friendlyFire
     case targetNotAlive
+    /// The host's own repeat of §8 condition 1 says the ray passes too far from the target,
+    /// or the host has no pose of it.
+    case rayMissesTarget
 }
 
 public enum ShotVerdict: Sendable, Equatable {
@@ -38,9 +41,8 @@ public enum HostDrop: String, Sendable, CaseIterable {
 /// score. It talks only through a `Transport` and a clock, so the same code runs on a phone and
 /// on a laptop. Not thread-safe: call it from the transport's thread or actor.
 ///
-/// Built here: the handshake, the roster, clock pongs and shot validity with damage. Phase and
-/// life state **timers** are not: `setPhase` and `setLifeState` are where the state machines of
-/// §10.2 and §10.3 will plug in.
+/// The rules of time are in two state machines, `MatchStateMachine` (§10.2) and
+/// `LifeStateMachine` (§10.3); this class feeds them and tells everyone what changed.
 public final class MatchHost {
     private struct Player {
         var guid: UUID
@@ -53,21 +55,31 @@ public final class MatchHost {
         var health: Health
         var kills = 0
         var deaths = 0
-        /// Newest last, never empty; times in host milliseconds.
-        var life: [(sinceMs: Int64, state: LifeState)]
+        var life: LifeStateMachine
+        /// What everyone saw when. Newest last, never empty; times in host milliseconds.
+        var seen: [(sinceMs: Int64, state: LifeState)]
         var lastShotMs: Int64?
         var latestPose: DevicePoseMsg?
+        var poses: PoseHistory
+        /// Has sent a pose, so it has an accepted alignment (§10.2).
+        var isSynced = false
+        var wantsCount = false
+        var lastPoseSec: Double
+        var lastHeardSec: Double
 
-        var state: LifeState { life[life.count - 1].state }
+        var state: LifeState { life.state }
+        /// Team `none` is a spectator.
+        var isConnected: Bool { peer != nil && team != .none }
 
         func state(atMs t: Int64) -> LifeState {
-            (life.last { $0.sinceMs <= t } ?? life[0]).state
+            (seen.last { $0.sinceMs <= t } ?? seen[0]).state
         }
     }
 
     public let matchId: UInt32
     public let config: NetConfig
-    public private(set) var phase = MatchPhase.lobby
+    public var phase: MatchPhase { flow.phase }
+    public var winner: Team { flow.winner }
     public private(set) var scoreRed = 0
     public private(set) var scoreBlue = 0
 
@@ -81,28 +93,30 @@ public final class MatchHost {
 
     private let time: any TimeSource
     private let tuningRevision: UInt32
+    private let poseConfig: PoseHistoryConfig
+    private var flow: MatchStateMachine
     /// Index = player id = colour index (§1B.8).
     private var slots: [Player?]
     private var dedupe: ReliableDedupe
-    private var phaseStartMs: Int64
-    private var phaseDurationMs: Int64 = 0
-    private var useCount = false
-    private var killTarget: UInt8 = 0
-    private var winner = Team.none
-    private var endReason = MatchEndReason.none
     private var lastRosterSec: Double
     private var lastMatchStateSec: Double
+    private var nextPoseBatchSec: Double
 
-    public init(matchId: UInt32, transport: any Transport, time: any TimeSource, config: NetConfig = NetConfig(), tuningRevision: UInt32 = 0) {
+    public init(
+        matchId: UInt32, transport: any Transport, time: any TimeSource, config: NetConfig = NetConfig(),
+        rules: MatchRules = MatchRules(), poseConfig: PoseHistoryConfig = PoseHistoryConfig(), tuningRevision: UInt32 = 0
+    ) {
         self.matchId = matchId
         self.time = time
         self.config = config
         self.tuningRevision = tuningRevision
         slots = Array(repeating: nil, count: min(max(config.maxPlayers, 1), RosterMsg.maxPlayers))
         dedupe = ReliableDedupe(depth: config.dedupeDepth)
-        phaseStartMs = Self.milliseconds(time.nowSec)
+        self.poseConfig = poseConfig
+        flow = MatchStateMachine(rules: rules, atMs: Self.milliseconds(time.nowSec))
         lastRosterSec = time.nowSec
         lastMatchStateSec = time.nowSec
+        nextPoseBatchSec = time.nowSec
         link = MessageLink(transport: transport)
         link.onMessage = { [weak self] peer, message in self?.receive(message, from: peer) }
         link.onUnreadableHello = { [weak self] peer, version in
@@ -127,54 +141,133 @@ public final class MatchHost {
 
     public var matchState: MatchStateMsg {
         MatchStateMsg(
-            phase: phase, matchId: matchId, serverTimeMs: wire(nowMs), phaseStartMs: wire(phaseStartMs),
-            phaseDurationMs: UInt32(clamping: phaseDurationMs), scoreRed: UInt16(clamping: scoreRed),
-            scoreBlue: UInt16(clamping: scoreBlue), killTarget: killTarget, winner: winner,
-            endReason: endReason, useCount: useCount)
+            phase: phase, matchId: matchId, serverTimeMs: wire(nowMs), phaseStartMs: wire(flow.phaseStartMs),
+            phaseDurationMs: UInt32(clamping: flow.phaseDurationMs), scoreRed: UInt16(clamping: scoreRed),
+            scoreBlue: UInt16(clamping: scoreBlue), killTarget: UInt8(clamping: flow.killTarget),
+            winner: flow.winner, endReason: flow.endReason, useCount: flow.useCount)
     }
+
+    public func lifeState(of playerId: UInt8) -> LifeState? { player(playerId)?.state }
 
     /// The newest pose a player sent, or nil.
     public func latestPose(of playerId: UInt8) -> DevicePoseMsg? { player(playerId)?.latestPose }
 
-    /// Starts a phase and tells everyone. `durationSec` 0 = no timer.
-    public func setPhase(_ phase: MatchPhase, durationSec: Double = 0) {
-        beginPhase(phase, startMs: nowMs, durationSec: durationSec)
+    /// The host's owner taps Start: LOBBY to SYNC, or from the scoreboard straight on to the
+    /// next round. False when a team has no player.
+    @discardableResult
+    public func start() -> Bool {
+        if phase == .end { continueToLobby() }
+        guard flow.start(census, atMs: nowMs) else { return false }
+        phaseChanged()
+        return true
+    }
+
+    /// The host's owner taps Continue on the scoreboard.
+    public func continueToLobby() {
+        guard phase == .end else { return }
+        flow.leaveScoreboard(atMs: nowMs)
+        phaseChanged()
+    }
+
+    /// The lobby's vote for the 3-2-1 count (§10.2).
+    public func setVote(wantsCount: Bool, for playerId: UInt8) {
+        guard player(playerId) != nil else { return }
+        slots[Int(playerId)]?.wantsCount = wantsCount
+    }
+
+    /// Any phase at once; for tests and debugging.
+    func setPhase(_ phase: MatchPhase) {
+        flow.force(phase, atMs: nowMs)
         broadcastMatchState()
     }
 
-    /// The vote's result and the kills needed, sent with every `MatchStateMsg` (§10.2).
-    public func setRules(useCount: Bool, killTarget: UInt8) {
-        self.useCount = useCount
-        self.killTarget = killTarget
+    /// Any life state at once; for tests and debugging.
+    func setLifeState(_ state: LifeState, for playerId: UInt8) {
+        let now = nowMs
+        if changeLife(playerId, { $0.force(state, atMs: now) }) { broadcastRoster() }
     }
 
-    /// The match result, for the END phase.
-    public func end(winner: Team, reason: MatchEndReason) {
-        self.winner = winner
-        endReason = reason
-        setPhase(.end)
-    }
-
-    /// Moves a player to a life state now and tells everyone. PROTECTED restores full
-    /// health (§10.3). Does nothing for an empty slot or an unchanged state.
-    public func setLifeState(_ state: LifeState, for playerId: UInt8, durationSec: Double = 0) {
-        guard changeLife(playerId, to: state, durationSec: durationSec) else { return }
-        broadcastRoster()
-    }
-
-    /// Call at least every 100 ms: frees slots of players gone for 30 s and repeats the
-    /// roster and match state every second (§1B.9, §10.1).
+    /// Call at least every 100 ms; every 50 ms or faster keeps the pose stream at 20 Hz.
     public func tick() {
         let now = time.nowSec
-        var freed = false
+        let ms = nowMs
+        var rosterChanged = false
         for index in slots.indices {
-            if let since = slots[index]?.disconnectedAtSec, now - since > config.slotKeepSec {
+            guard let p = slots[index] else { continue }
+            if let since = p.disconnectedAtSec, now - since > config.slotKeepSec {
                 slots[index] = nil
-                freed = true
+                rosterChanged = true
+            } else if let peer = p.peer, isSilent(p, now) {
+                link.disconnect(peer)
+                peerClosed(peer)
             }
+            if changeLife(UInt8(index), { $0.update(atMs: ms) }) { rosterChanged = true }
         }
-        if freed || (phase == .live && now - lastRosterSec >= config.rosterResendSec) { broadcastRoster() }
+        if flow.update(census, atMs: ms) { phaseChanged() }
+        sendPoses(now)
+        if rosterChanged || (phase == .live && now - lastRosterSec >= config.rosterResendSec) { broadcastRoster() }
         if now - lastMatchStateSec >= config.matchStateResendSec { broadcastMatchState() }
+    }
+
+    /// §10.4 "client silent". A phase that has just begun gives everyone the full time.
+    private func isSilent(_ p: Player, _ now: Double) -> Bool {
+        let phaseStartSec = Double(flow.phaseStartMs) / 1000
+        switch phase {
+        case .countdown, .standoff, .live:
+            return p.team != .none && now - max(p.lastPoseSec, phaseStartSec) > config.poseSilentSec
+        case .menu, .lobby, .sync, .end:
+            return now - max(p.lastHeardSec, phaseStartSec) > config.lobbySilentSec
+        }
+    }
+
+    private var census: MatchCensus {
+        var census = MatchCensus()
+        for case let p? in slots where p.isConnected {
+            let path = p.team == .red ? \MatchCensus.red : \MatchCensus.blue
+            census[keyPath: path].connected += 1
+            if p.isSynced { census[keyPath: path].synced += 1 }
+            if p.wantsCount { census.countVotes += 1 }
+        }
+        census.red.score = scoreRed
+        census.blue.score = scoreBlue
+        return census
+    }
+
+    /// What a new phase means for the players, then everyone is told.
+    private func phaseChanged() {
+        switch phase {
+        case .countdown, .standoff:
+            scoreRed = 0
+            scoreBlue = 0
+            let now = nowMs
+            for index in slots.indices {
+                // Whoever has no alignment after the 60 s only watches.
+                if slots[index]?.isSynced == false { slots[index]?.team = .none }
+                slots[index]?.kills = 0
+                slots[index]?.deaths = 0
+                slots[index]?.health.restore()
+                slots[index]?.lastShotMs = nil
+                changeLife(UInt8(index), { $0.newRound(atMs: now) })
+            }
+        case .lobby:
+            for index in slots.indices where slots[index]?.team == Team.none { slots[index]?.team = smallerTeam() }
+        case .menu, .sync, .live, .end:
+            break
+        }
+        broadcastRoster()
+        broadcastMatchState()
+    }
+
+    /// Everybody's newest pose to everybody, 20 times a second (§10.1).
+    private func sendPoses(_ now: Double) {
+        guard now >= nextPoseBatchSec else { return }
+        nextPoseBatchSec = max(nextPoseBatchSec + config.poseIntervalSec, now)
+        switch phase {
+        case .menu, .lobby, .sync: return
+        case .countdown, .standoff, .live, .end: break
+        }
+        let poses = slots.compactMap { $0?.isConnected == true ? $0?.latestPose : nil }
+        if !poses.isEmpty { link.send(.poseBatch(PoseBatchMsg(poses: poses)), to: peers) }
     }
 
     // MARK: Receiving
@@ -185,6 +278,7 @@ public final class MatchHost {
             return
         }
         guard let id = slot(of: peer) else { return count(.notJoined) }
+        slots[Int(id)]?.lastHeardSec = time.nowSec
         switch message {
         case .shot(let shot):
             // Before the dedupe, so nobody can use up another player's shot ids.
@@ -195,6 +289,11 @@ public final class MatchHost {
         case .devicePose(let pose):
             guard pose.playerId == id else { return count(.wrongSender) }
             slots[Int(id)]?.latestPose = pose
+            slots[Int(id)]?.poses.add(pose)
+            slots[Int(id)]?.isSynced = true
+            slots[Int(id)]?.lastPoseSec = time.nowSec
+            let now = nowMs
+            if changeLife(id, { $0.tracking(pose.tracking, atMs: now) }) { broadcastRoster() }
             if slots[Int(id)]?.weapon != pose.weapon {
                 slots[Int(id)]?.weapon = pose.weapon
                 broadcastRoster()
@@ -224,7 +323,9 @@ public final class MatchHost {
             dedupe.reset(shooterId: id)
             slots[index] = Player(
                 guid: hello.playerGuid, name: hello.name, team: smallerTeam(), peer: peer,
-                health: Health(maxHp: config.maxHp), life: [(nowMs, .alive)])
+                health: Health(maxHp: config.maxHp),
+                life: LifeStateMachine(timings: .init(config: config), atMs: nowMs), seen: [(nowMs, .alive)],
+                poses: PoseHistory(config: poseConfig), lastPoseSec: time.nowSec, lastHeardSec: time.nowSec)
         }
         guard let joined = player(id) else { return }
         link.send(.welcome(WelcomeMsg(
@@ -248,7 +349,10 @@ public final class MatchHost {
         case .countdown, .standoff, .live, .end: true
         case .menu, .lobby, .sync: false
         }
-        changeLife(id, to: playing ? .respawning : .alive, durationSec: 0)
+        let now = nowMs
+        slots[Int(id)]?.lastPoseSec = time.nowSec
+        slots[Int(id)]?.lastHeardSec = time.nowSec
+        changeLife(id, { $0.reconnect(inRound: playing, atMs: now) })
     }
 
     private func reject(_ peer: PeerId, _ reason: JoinRejectReason) {
@@ -261,7 +365,12 @@ public final class MatchHost {
         guard let id = slot(of: peer) else { return }
         slots[Int(id)]?.peer = nil
         slots[Int(id)]?.disconnectedAtSec = time.nowSec
-        setLifeState(.disconnected, for: id)
+        // The next connection may be a relaunched app, which has to scan again.
+        slots[Int(id)]?.isSynced = false
+        slots[Int(id)]?.poses.reset()
+        slots[Int(id)]?.latestPose = nil
+        let now = nowMs
+        if changeLife(id, { $0.disconnect(atMs: now) }) { broadcastRoster() }
     }
 
     /// Fewer players wins; red on a tie.
@@ -286,7 +395,7 @@ public final class MatchHost {
         // PROTECTED counts too: firing is what ends the protection (§10.3).
         guard let shooter = player(shot.shooterId) else { return .rejected(.shooterNotAlive) }
         let shooterState = shooter.state(atMs: firedMs)
-        guard shooterState == .alive || shooterState == .protected else { return .rejected(.shooterNotAlive) }
+        guard shooter.team != .none, shooterState == .alive || shooterState == .protected else { return .rejected(.shooterNotAlive) }
         // Either order: UDP can deliver two shots swapped.
         if let last = shooter.lastShotMs, abs(firedMs - last) < Int64(config.minRefireMs) {
             return .rejected(.tooFast)
@@ -294,19 +403,37 @@ public final class MatchHost {
 
         if shot.claimedTargetId != noPlayer {
             guard let target = player(shot.claimedTargetId) else { return .rejected(.unknownTarget) }
-            guard target.team != shooter.team, shot.claimedTargetId != shot.shooterId else { return .rejected(.friendlyFire) }
+            guard target.team != shooter.team, target.team != .none, shot.claimedTargetId != shot.shooterId else { return .rejected(.friendlyFire) }
             // Alive when shot at, and not killed since by someone else: nobody dies twice.
             guard target.state(atMs: firedMs) == .alive, !target.health.isDead else { return .rejected(.targetNotAlive) }
+            guard rayReaches(target, shot) else { return .rejected(.rayMissesTarget) }
         }
 
         // Accepted. The hit goes out before every other consequence.
         slots[Int(shot.shooterId)]?.lastShotMs = firedMs
         let opensRound = phase == .standoff
-        if opensRound { beginPhase(.live, startMs: firedMs, durationSec: 0) }
+        if opensRound { flow.firstShot(atMs: firedMs) }
         let verdict: ShotVerdict = shot.claimedTargetId == noPlayer ? .miss : .hit(applyHit(shot))
-        if player(shot.shooterId)?.state == .protected { setLifeState(.alive, for: shot.shooterId) }
+        link.send(.shotFx(ShotFxMsg(
+            shotId: shot.shotId, shooterId: shot.shooterId, weapon: shot.weapon, serverTimeMs: shot.serverTimeMs,
+            origin: shot.origin, end: shot.origin + shot.direction * shot.rangeM)),
+            to: peers.filter { $0 != shooter.peer })
+        if changeLife(shot.shooterId, { $0.fired(atMs: now) }) { broadcastRoster() }
         if opensRound { broadcastMatchState() }
+        // The last kill ends the round at once.
+        if flow.update(census, atMs: now) { phaseChanged() }
         return verdict
+    }
+
+    /// §8 condition 1 again, from the host's own poses. It allows for alignment error: a
+    /// sphere of 1.25 m, and a range as much wider as that sphere is.
+    private func rayReaches(_ target: Player, _ shot: ShotMsg) -> Bool {
+        guard let pose = target.poses.pose(atMs: shot.serverTimeMs) else { return false }
+        let slack = max(0, config.hostCheckRadiusM - config.hitSphereRadiusM)
+        return HitMath.raySphere(
+            Ray(origin: shot.origin, direction: shot.direction), centre: config.headCentre(pose),
+            radius: config.hostCheckRadiusM, minT: max(0, config.shotLimits.minRangeM - slack),
+            maxT: config.shotLimits.maxRangeM + slack) != nil
     }
 
     private func applyHit(_ shot: ShotMsg) -> HitMsg {
@@ -331,9 +458,8 @@ public final class MatchHost {
             }
             // The death counts from now, not from the shot's own time, so a shot the victim
             // fired before hearing of it still counts and two players can kill each other.
-            if player(target)?.state != .disconnected {
-                changeLife(target, to: .deadKillcam, durationSec: config.killcamSec, killer: shot.shooterId)
-            }
+            let now = nowMs
+            changeLife(target, killer: shot.shooterId, { $0.kill(atMs: now) })
             broadcastMatchState()
         }
         broadcastRoster()
@@ -359,25 +485,28 @@ public final class MatchHost {
     /// Connections that hold a slot. A phone still in its handshake gets nothing.
     private var peers: [PeerId] { slots.compactMap { $0?.peer } }
 
-    private func beginPhase(_ phase: MatchPhase, startMs: Int64, durationSec: Double) {
-        self.phase = phase
-        phaseStartMs = startMs
-        phaseDurationMs = Self.milliseconds(durationSec)
-    }
-
-    /// False when nothing changed.
+    /// Changes a player's life state, restores the health of someone who has just respawned,
+    /// and tells everyone. False when nobody sees a difference.
     @discardableResult
-    private func changeLife(_ id: UInt8, to state: LifeState, durationSec: Double, killer: UInt8 = noPlayer) -> Bool {
-        guard var p = player(id), p.state != state else { return false }
-        let now = nowMs
-        p.life.append((now, state))
-        // Keep the state that held at the start of the history window, drop older ones.
-        while p.life.count > 1, p.life[1].sinceMs <= now - Int64(config.lifeHistoryMs) { p.life.removeFirst() }
-        if state == .protected { p.health.restore() }
+    private func changeLife(_ id: UInt8, killer: UInt8 = noPlayer, _ change: (inout LifeStateMachine) -> Void) -> Bool {
+        guard var p = player(id) else { return false }
+        let before = p.life
+        change(&p.life)
+        guard p.life != before else { return false }
+        let respawned = p.life.life == .protected || p.life.life == .alive
+        if respawned, before.life == .deadKillcam || before.life == .respawning { p.health.restore() }
+        let isNews = p.state != before.state
+        if isNews {
+            let now = nowMs
+            p.seen.append((now, p.state))
+            // Keep the state that held at the start of the history window, drop older ones.
+            while p.seen.count > 1, p.seen[1].sinceMs <= now - Int64(config.lifeHistoryMs) { p.seen.removeFirst() }
+        }
         slots[Int(id)] = p
+        guard isNews else { return false }
         link.send(.lifeState(LifeStateMsg(
-            playerId: id, state: state, hp: UInt8(clamping: p.health.hp), killerId: killer,
-            serverTimeMs: wire(now), durationMs: UInt32(clamping: Self.milliseconds(durationSec)))), to: peers)
+            playerId: id, state: p.state, hp: UInt8(clamping: p.health.hp), killerId: killer,
+            serverTimeMs: wire(p.life.stateSinceMs), durationMs: UInt32(clamping: p.life.stateDurationMs))), to: peers)
         return true
     }
 

@@ -83,12 +83,13 @@ struct StreakBadge: View {
 
 /// "BULLSEYE" stamped at -8 degrees: 1.6 -> 1.0 in 90 ms, held 350 ms, gone in 200 ms.
 struct BullseyeStamp: View {
+    var text = "BULLSEYE"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scale: CGFloat = 1.6
     @State private var opacity = 1.0
 
     var body: some View {
-        Text("BULLSEYE")
+        Text(text)
             .font(Font.custom(Theme.alfaName, fixedSize: 30))
             .foregroundStyle(Theme.sun)
             .outlined()

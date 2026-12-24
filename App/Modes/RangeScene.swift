@@ -14,6 +14,15 @@ extension CoreBridging {
     static func simd(_ v: Vec3) -> SIMD3<Float> { SIMD3(v.x, v.y, v.z) }
 }
 
+extension ARView {
+    /// The ray through a viewport point (0...1, origin bottom-left) with the current camera pose.
+    func ray(throughViewport p: Vec2) -> Ray? {
+        let point = CGPoint(x: CGFloat(p.x) * bounds.width, y: (1 - CGFloat(p.y)) * bounds.height)
+        guard let ray = ray(through: point) else { return nil }
+        return Ray(origin: CoreBridging.vec(ray.origin), direction: CoreBridging.vec(ray.direction))
+    }
+}
+
 /// Practice Range targets as RealityKit entities (docs/GUI.md §5.2): flat unlit discs in
 /// the theme colours on a thin post, facing the player. No textures, no lighting.
 @MainActor

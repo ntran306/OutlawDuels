@@ -123,10 +123,8 @@ final class PracticeRangeMode: ObservableObject {
         if let roomRay {
             ray = roomRay
         } else {
-            let bounds = view.bounds
-            let point = CGPoint(x: CGFloat(aim.x) * bounds.width, y: (1 - CGFloat(aim.y)) * bounds.height)
-            guard let worldRay = view.ray(through: point) else { return }
-            ray = Ray(origin: CoreBridging.vec(worldRay.origin), direction: CoreBridging.vec(worldRay.direction))
+            guard let screenRay = view.ray(throughViewport: aim) else { return }
+            ray = screenRay
         }
         let (outcome, events) = round.shoot(ray: ray, at: now)
         range = round

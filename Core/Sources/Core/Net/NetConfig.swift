@@ -9,7 +9,8 @@ public struct NetConfig: Sendable, Equatable {
 
     // §1B.9 shot validity: accepted when `now - shot.serverTimeMs` is in this range.
     public var shotMinAgeMs: Int = -50
-    public var shotMaxAgeMs: Int = 400
+    /// 250 ms lookback + 350 ms network.
+    public var shotMaxAgeMs: Int = 600
     /// How many of a shooter's last shot ids are remembered.
     public var dedupeDepth: Int = 64
     /// How far back a player's life states are kept: past `shotMaxAgeMs` (§8 keeps 1.0 s).
@@ -21,8 +22,29 @@ public struct NetConfig: Sendable, Equatable {
 
     // §10.3, §10.4
     public var killcamSec: Double = 5.0
+    public var respawnWaitSec: Double
+    public var spawnProtectSec: Double
+    /// Tracking `limited` this long means UNTRACKED; `none` means it at once.
+    public var trackingLostSec: Double = 1.0
+    /// Tracking `normal` this long ends UNTRACKED.
+    public var trackingBackSec: Double = 0.5
     /// DISCONNECTED longer than this frees the slot.
     public var slotKeepSec: Double = 30
+    /// A client is silent after this long without a pose (COUNTDOWN, STANDOFF, LIVE)...
+    public var poseSilentSec: Double = 3.0
+    /// ...or without any message (LOBBY, SYNC).
+    public var lobbySilentSec: Double = 15
+
+    // §10.1 pose stream, both directions
+    public var poseIntervalSec: Double = 0.050
+    /// §1B.9 health flicker: how long a hit outranks a roster that says more health.
+    public var healthHoldSec: Double = 0.300
+
+    // §8 the shooter's hit test and the host's looser repeat of it
+    public var hitSphereRadiusM: Float
+    public var headBackOffsetM: Float
+    public var hostCheckRadiusM: Float
+    public var shotLimits: ShotLimits
 
     // §5 clock sync
     public var clockBurstPings: Int = 8
@@ -45,7 +67,20 @@ public struct NetConfig: Sendable, Equatable {
         resistFloor = t.resistFloor
         gunBaseDamage = t.gunBaseDamage
         minRefireMs = Int(t.gunMinRefireMs)
+        respawnWaitSec = t.respawnWaitS
+        spawnProtectSec = t.spawnProtectS
+        hitSphereRadiusM = Float(t.hitSphereRadiusM)
+        headBackOffsetM = Float(t.headBackOffsetM)
+        hostCheckRadiusM = Float(t.hostCheckRadiusM)
+        var limits = ShotLimits()
+        limits.minRangeM = Float(t.minRangeM)
+        limits.maxRangeM = Float(t.maxRangeM)
+        limits.muzzleDistM = Float(t.muzzleDistM)
+        shotLimits = limits
     }
+
+    /// Centre of the sphere that covers a player's phone and head (§8).
+    public func headCentre(_ phone: Pose) -> Vec3 { phone.position - phone.forward * headBackOffsetM }
 
     /// Damage before resistance: the gun's constant (§1A.3), the bow's `50 + 50 * power` (§9.3).
     public func baseDamage(weapon: WeaponKind, power: Float) -> Double {

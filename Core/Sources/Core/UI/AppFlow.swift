@@ -16,8 +16,11 @@ public enum Screen: UInt8, Sendable, Equatable, CaseIterable {
     }
 }
 
+/// What the briefing, the match and the results are for.
+public enum GameKind: UInt8, Sendable, Equatable, CaseIterable { case practiceRange, botDuel }
+
 public enum FlowEvent: Sendable, Equatable {
-    case launchFinished, setUseCount(Bool), tapPractice, tapHost, tapJoin, tapSettings, tapBack, tapStart,
+    case launchFinished, setUseCount(Bool), tapPractice, tapBotDuel, tapHost, tapJoin, tapSettings, tapBack, tapStart,
          cameraReady, countdownFinished, roundEnded, tapAgain, tapMenu, tapPause, tapResume, tapLeave,
          allSynced, died, respawned, hostLost, codeScanned
 }
@@ -45,6 +48,8 @@ public struct AppFlow: Sendable, Equatable {
     /// True between a tap that starts the camera (Start on the practice briefing, Join on
     /// the menu) and `cameraReady`.
     public private(set) var awaitingCamera: Bool = false
+    /// Chosen on the menu; kept through pause and Again.
+    public private(set) var game: GameKind = .practiceRange
 
     public init() {}
 
@@ -66,7 +71,12 @@ public struct AppFlow: Sendable, Equatable {
         switch (screen, e) {
         case (.launch, .launchFinished): return go(.menu, .sunSlide)
 
-        case (.menu, .tapPractice): return go(.practiceBriefing, .sunSlide)
+        case (.menu, .tapPractice):
+            game = .practiceRange
+            return go(.practiceBriefing, .sunSlide)
+        case (.menu, .tapBotDuel):
+            game = .botDuel
+            return go(.practiceBriefing, .sunSlide)
         case (.menu, .tapSettings):
             settingsReturn = .menu
             return go(.settings, .sunSlide)
@@ -112,6 +122,7 @@ public struct AppFlow: Sendable, Equatable {
         case (.pause, .tapLeave): return go(.menu, .dawn)
 
         case (.dead, .respawned): return go(.match, .scrimOut)
+        case (.dead, .roundEnded): return go(.results, .scrimIn)
 
         case (.results, .tapAgain): return go(liveStart, .scrimOut)
         case (.results, .tapMenu): return go(.menu, .dawn)
