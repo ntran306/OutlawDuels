@@ -14,6 +14,7 @@ concurrency:
 jobs:
   core-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # Official Swift image, matching the Swift 6.3.3 inside Xcode 26.6 (§2).
     container: swift:6.3
     steps:
@@ -22,22 +23,47 @@ jobs:
         run: swift --version
       - name: Core tests
         run: swift test --package-path Core
+      # Smoke test of the laptop replay tool (PLAN.md §1B.6) on a three-line recording.
+      - name: odreplay smoke test
+        run: |
+          mkdir -p build/smoke
+          printf '%s\n' \
+            '{"v":1,"intrinsics":[1500,1500,960,720],"imageSize":[1920,1440],"device":"ci","label":"smoke"}' \
+            '{"t":100.0,"cam":[0,0,0,0,0,0,1],"vis":null,"track":2}' \
+            '{"t":100.0333,"cam":[0,0,0,0,0,0,1],"vis":null,"track":2}' \
+            > build/smoke/rec_1_smoke.jsonl
+          swift run --package-path Core odreplay --tuning tools/tuning.json build/smoke | tee build/smoke/out.txt
+          grep -q 'rec_1_smoke.jsonl' build/smoke/out.txt
+          ! grep -q 'unreadable' build/smoke/out.txt
 
   # Unsigned .ipa for Sideloadly (§2.1). No package cache yet: there is no remote
   # package to cache until MediaPipe arrives in step 0f.
+  # Runs on the Intel macOS 26 image. GitHub's arm64 Mac runners (`macos-26`) are short of
+  # capacity: since 2026-12-23 most jobs waited 15 minutes without getting one and were
+  # failed with "not acquired by Runner". Same macOS and Xcode, slower but available.
   ios-ipa:
     needs: core-tests
-    runs-on: macos-26
+    runs-on: macos-26-intel
+    # A normal run takes about 11 minutes; a stalled runner otherwise holds the job for 6 hours.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 26.6
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.6.app
+          ls -d /Applications/Xcode*.app
+          XCODE=/Applications/Xcode_26.6.app
+          if [ ! -d "$XCODE" ]; then
+            XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)
+            echo "::warning::Xcode 26.6 not on this image; using $XCODE"
+          fi
+          sudo xcode-select -s "$XCODE"
           xcodebuild -version
           swift --version
+          uname -m
       # The same tests under Xcode's own Swift. In this job, not its own, because GitHub's Mac
       # runners are scarce: a job that waits 15 minutes for one is cancelled.
       - name: Core tests under Xcode's Swift
+        timeout-minutes: 10
         run: swift test --package-path Core
       - name: Generate the Xcode project
         run: |

@@ -33,9 +33,12 @@ final class DevServerClient: ObservableObject {
 
     func setAddress(_ newValue: String) {
         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed != address else { return }
-        address = trimmed
-        UserDefaults.standard.set(trimmed, forKey: Self.addressKey)
+        // "192.168.1.20" and "192.168.1.20:8765" both become "http://192.168.1.20:8765";
+        // text that cannot be an address is kept as typed so the status shows "bad address".
+        let normalized = trimmed.isEmpty ? "" : (DevServerAddress.normalize(trimmed) ?? trimmed)
+        guard normalized != address else { return }
+        address = normalized
+        UserDefaults.standard.set(normalized, forKey: Self.addressKey)
         restart()
     }
 

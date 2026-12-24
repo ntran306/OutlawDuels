@@ -62,6 +62,10 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   from `tools/join_qr.py`. The user asked for a laptop server on the same Wi-Fi for
   reliability: planned as an optional dedicated host (`PLAN.md` §10.5, §15 row 10), which
   means host logic must live in `Core` (`MatchHost`) behind `Transport`, never in `App/`.
+- Room-space aim filter (2026-12-23, branch `room-aim-filter`, `PLAN.md` §1B.2 "As built",
+  `RoomAimFilter`, `AimSample`, `PortraitCamera` with tests; wired into the app behind
+  `Tuning.aimRoomSpace`, default off, on branch `room-aim-wiring`. `docs/DEVICE_TEST.md` is the checklist for the first device run of everything
+  stacked so far.
 - Laptop tools installed and checked 2026-11-14: Swift 6.4.2 (a throwaway package built and
   passed a Swift Testing test; edit-build-test took 7 s), GitHub CLI 2.104.0 signed in with
   `repo` and `workflow` scopes, Sideloadly with desktop iTunes and iCloud. `swift` and `gh`

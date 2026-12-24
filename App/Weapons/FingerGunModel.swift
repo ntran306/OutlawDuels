@@ -31,8 +31,9 @@ final class FingerGunModel: ObservableObject {
     /// Tracker results per second, measured over the last second.
     @Published private(set) var handRateHz = 0.0
 
-    /// Called with the aimed point (viewport units) of every shot that leaves.
-    var onShotFired: ((Vec2) -> Void)?
+    /// Called with the aimed point (viewport units) of every shot that leaves, and, when
+    /// `Tuning.aimRoomSpace` is on, the room-space shot ray of PLAN.md §1B.2 (local frame).
+    var onShotFired: ((Vec2, Ray?) -> Void)?
 
     /// Shots count only while this is true (the match screen; not the countdown or pause).
     var weaponsLive = false {
@@ -55,6 +56,8 @@ final class FingerGunModel: ObservableObject {
     private var hints = HintEngine()
     private var fullRate = false
     private var filter: KalmanCv2D
+    /// Room-space aim (PLAN.md §1B.2); used when `Tuning.aimRoomSpace` is on.
+    private var roomAim: RoomAimFilter
     private var lastHandTime: Double?
     private var lastSightingTime = 0.0
     private var rateWindowStart = 0.0
@@ -75,6 +78,7 @@ final class FingerGunModel: ObservableObject {
         filter = KalmanCv2D(
             sigmaZ: tuning.fingertipSigmaZ, sigmaA: tuning.fingertipSigmaA, v0: 1,
             gateSigma: tuning.gateSigma, gateMaxSkips: tuning.gateMaxSkips)
+        roomAim = RoomAimFilter(config: RoomAimConfig(tuning: tuning))
 
         pipeline.setHandMinConfidence(Float(tuning.handJointMinConf))
         pipeline.setBodyEnabled(tuning.bodyPoseInPractice)
@@ -97,6 +101,7 @@ final class FingerGunModel: ObservableObject {
         sightings = []
         trigger = GunTrigger(config: GunTriggerConfig(tuning: appliedTuning))
         filter.reset()
+        roomAim.reset()
         lastHandTime = nil
         updateHandRate()
     }
@@ -127,6 +132,8 @@ final class FingerGunModel: ObservableObject {
         filter.setNoise(
             sigmaZ: tuning.fingertipSigmaZ, sigmaA: tuning.fingertipSigmaA,
             gateSigma: tuning.gateSigma, gateMaxSkips: tuning.gateMaxSkips)
+        roomAim.setConfig(RoomAimConfig(tuning: tuning))
+        if !tuning.aimRoomSpace { roomAim.reset() }
     }
 
     private func handleHand(_ sample: HandPoseSample?, time: Double) {
@@ -136,7 +143,18 @@ final class FingerGunModel: ObservableObject {
 
         var filtered: Vec2?
         if let sample, sample.viewport.count == HandLandmark.count {
-            filtered = filter.update(sample.viewport[HandLandmark.indexTip], at: time)
+            let fingertip = sample.viewport[HandLandmark.indexTip]
+            filtered = filter.update(fingertip, at: time)
+            if appliedTuning.aimRoomSpace, let camera = roomCamera() {
+                let trigger = GunGesture.measure(sample)?.trigger ?? 0
+                roomAim.update(
+                    fingertip: fingertip, camera: camera, cameraPose: sample.worldFromCamera,
+                    timeSec: time, trigger: trigger)
+                // The reticle: the filtered room direction projected with this frame's pose.
+                if let reticle = roomAim.reticleViewport(at: time, currentPose: sample.worldFromCamera, camera: camera) {
+                    filtered = reticle
+                }
+            }
             lastHandTime = time
             rateCount += 1
         }
@@ -150,10 +168,12 @@ final class FingerGunModel: ObservableObject {
 
         for event in snapshot.events where event == .shot {
             let aimed = snapshot.shotAim ?? filtered ?? Vec2(0.5, 0.5)
-            fire(at: aimed, muzzle: filtered ?? aimed, snapshot: snapshot)
+            let ray = appliedTuning.aimRoomSpace ? roomAim.shotRay(nowSec: time) : nil
+            fire(at: aimed, muzzle: filtered ?? aimed, ray: ray, snapshot: snapshot)
         }
         if snapshot.handAbsent {
             filter.reset()
+            roomAim.reset()
             if magazine.reload() {
                 rounds = magazine.rounds
                 audio.play(.cock)
@@ -175,7 +195,13 @@ final class FingerGunModel: ObservableObject {
         measures = snapshot.measures
     }
 
-    private func fire(at point: Vec2, muzzle: Vec2, snapshot: GunSnapshot) {
+    /// The camera model of the newest frame, for the room-space aim; nil before the first.
+    private func roomCamera() -> PortraitCamera? {
+        guard let camera = pipeline.currentCamera() else { return nil }
+        return PortraitCamera(camera: camera, viewAspect: pipeline.currentViewAspect())
+    }
+
+    private func fire(at point: Vec2, muzzle: Vec2, ray: Ray?, snapshot: GunSnapshot) {
         guard weaponsLive else { return }
         switch magazine.fire() {
         case .fired(let remaining):
@@ -185,8 +211,10 @@ final class FingerGunModel: ObservableObject {
             shotCount += 1
             audio.play(.shot)
             haptics.shot()
-            onShotFired?(point)
-            var fields: [String: Double] = ["x": Double(point.x), "y": Double(point.y), "rounds": Double(remaining)]
+            onShotFired?(point, ray)
+            var fields: [String: Double] = [
+                "x": Double(point.x), "y": Double(point.y), "rounds": Double(remaining), "room": ray == nil ? 0 : 1,
+            ]
             if let start = snapshot.pullStartSec {
                 lastLatencyMs = (ProcessInfo.processInfo.systemUptime - start) * 1000
                 fields["latMs"] = lastLatencyMs

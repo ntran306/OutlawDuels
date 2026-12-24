@@ -268,6 +268,19 @@ public struct AimSample: Sendable {
 }
 ```
 
+**As built 2026-12-23** (`Core/Sources/Core/Gun/RoomAim.swift`, tests in `RoomAimTests.swift`):
+`r_k` comes from `PortraitCamera.cameraRay(viewport:)`, which undoes the aspect-fill crop and
+the portrait quarter turn (screen right = camera +Y, screen down = camera +X; (U) until the
+device check) before the pinhole intrinsics. Yaw is unwrapped against the filter's own
+prediction. `RoomAimFilter.reticleViewport(at:currentPose:camera:)` and `shotRay(nowSec:)`
+implement the two bullets above; `RoomAimConfig(tuning:)` reads the `aim...` keys. Finding
+from the tests: with `AIM_SIGMA_Z_RAD` 0.004 and `AIM_SIGMA_A_RAD_S2` 12 the steady-state gain
+is about 0.9 at 30 Hz, so white noise of sigma_z is reduced only ~10 %; the Phase 1 jitter
+criterion will likely need a lower `aimSigmaARadS2`, chosen from recording 7 of §19.5. Wired into
+the App 2026-12-23 behind `Tuning.aimRoomSpace` (default false, live-switchable): the reticle is
+the room direction projected with the hand result's own camera pose (not yet each rendered
+frame's), and the Practice Range shot uses `shotRay(nowSec:)` instead of `ARView.ray(through:)`.
+
 ### 1B.3 Shot resolution and effects
 
 The gun is hitscan: the hit is decided at the instant of the shot along a straight ray. The
@@ -1668,6 +1681,7 @@ and player detection) was built before the recorder.
 | Hand and player detection, first version | Built on Apple Vision; compiles in CI; not run on a device. `KalmanCv1D`/`KalmanCv2D`, `GunGesture`, `GunTrigger`, `Magazine` and the §1B.7 step 1 anchor rule are in `Core` with tests. Aim is filtered in viewport space, not yet the room space of §1B.2. |
 | Combat effects (`docs/GUI.md` §5.1) | Built 2026-11-26 in screen space: muzzle flash and smoke at the fingertip, impact puff, recoil, hit-taken pulse and low-health vignette, haptics, `Health` with the §1A.3 resistance in `Core`; a HIT ME debug button stands in for incoming fire. Not run on a device |
 | `ShotResolver`, `HitMath`, Practice Range round | Built 2026-11-26: §1B.3 resolver with the six Phase 1 test cases, the §13.1 round (rings, 0.8 s respawn, 60 s, pause, first-shot start) in `Core` with tests; targets as RealityKit discs, results screen, best score. Not run on a device |
+| Room-space aim filter (§1B.2, step 1d) | Built 2026-12-23 in `Core` only: `RoomAimFilter`, `AimSample`, `PortraitCamera` (viewport to camera ray and back), the §7.3 lookback on room-space samples with the sample's own camera pose, tests. Not wired into the app yet; the portrait camera mapping is (U) until checked on the device (`docs/DEVICE_TEST.md` §8) |
 | 0e recorder | Built 2026-11-26 (row "Recorder as built" of §1B.6), with `odreplay` on the laptop; not run on a device |
 | QR join, without networking | Built 2026-11-26: `JoinCode` in `Core` with tests; host lobby shows its QR (CoreImage); `join` screen scans with Vision at 5 Hz; `tools/join_qr.py` makes a test code on the laptop. Not run on a device |
 | 0f, 0g | Not started |

@@ -19,7 +19,7 @@ private struct PixelBufferBox: @unchecked Sendable {
     let buffer: CVPixelBuffer
 }
 
-/// Runs Apple Vision on the AR camera frames: one hand at 30 Hz (every 2nd frame) and
+/// Runs Apple Vision on the AR camera frames: one hand at 30 Hz, or every frame while the gun is up, and
 /// body poses at 10 Hz (PLAN.md §1B.5, §1B.7 `BODY_POSE_HZ`). A frame is skipped, never
 /// queued, while the previous result of that detector has not returned.
 ///
@@ -40,6 +40,9 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private let barcodeQueue = DispatchQueue(label: "outlawduels.barcode", qos: .userInitiated)
 
     private static let bodyIntervalSec = 0.1          // BODY_POSE_HZ 10
+    /// 30 Hz with 4 ms of slack, so a 60 fps camera gives every 2nd frame and a 30 fps one
+    /// (if the 60 fps video format is not offered) every frame, not 15 Hz.
+    private static let handIntervalSec = 1.0 / 30 - 0.004
     private static let barcodeIntervalSec = 0.2       // 5 Hz (T), PLAN.md §6
     private static let jointMinConfidence: Float = 0.3   // BODY_JOINT_MIN_CONF
 
@@ -55,7 +58,8 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
 
     private let lock = NSLock()
     private var viewAspect: Float = 390.0 / 844.0
-    private var frameIndex = 0
+    private var lastHandTime = -Double.infinity
+    private var latestCamera: CameraInfo?
     private var handBusy = false
     private var bodyBusy = false
     private var lastBodyTime = 0.0
@@ -135,6 +139,13 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         lock.unlock()
     }
 
+    /// Intrinsics and image size of the newest camera frame, for the room-space aim.
+    func currentCamera() -> CameraInfo? {
+        lock.lock()
+        defer { lock.unlock() }
+        return latestCamera
+    }
+
     func currentViewAspect() -> Float {
         lock.lock()
         defer { lock.unlock() }
@@ -165,11 +176,15 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         }
 
         lock.lock()
-        frameIndex += 1
+        latestCamera = camera
         let aspect = viewAspect
         let playing = mode == .play
-        let runHand = playing && (handFullRate || frameIndex % 2 == 0) && !handBusy
-        if runHand { handBusy = true }
+        // Every frame while the gun is up (docs/FEEL.md §2.2); otherwise 30 Hz by time.
+        let runHand = playing && !handBusy && (handFullRate || time - lastHandTime >= Self.handIntervalSec)
+        if runHand {
+            handBusy = true
+            lastHandTime = time
+        }
         let runBody = playing && bodyEnabled && !bodyBusy && time - lastBodyTime >= Self.bodyIntervalSec
         if runBody {
             bodyBusy = true

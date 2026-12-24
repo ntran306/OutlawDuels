@@ -113,13 +113,21 @@ final class PracticeRangeMode: ObservableObject {
         active = false
     }
 
-    /// A shot left at `aim` (viewport units, origin bottom-left).
-    func handleShot(aim: Vec2) {
+    /// A shot left at `aim` (viewport units, origin bottom-left). `roomRay` is the
+    /// room-space shot ray of PLAN.md §1B.2 (the lookback sample's own camera pose) when
+    /// `Tuning.aimRoomSpace` is on; otherwise the ray goes through `aim` with the current
+    /// camera pose.
+    func handleShot(aim: Vec2, ray roomRay: Ray? = nil) {
         guard var round = range, let view = holder.view else { return }
-        let bounds = view.bounds
-        let point = CGPoint(x: CGFloat(aim.x) * bounds.width, y: (1 - CGFloat(aim.y)) * bounds.height)
-        guard let worldRay = view.ray(through: point) else { return }
-        let ray = Ray(origin: CoreBridging.vec(worldRay.origin), direction: CoreBridging.vec(worldRay.direction))
+        let ray: Ray
+        if let roomRay {
+            ray = roomRay
+        } else {
+            let bounds = view.bounds
+            let point = CGPoint(x: CGFloat(aim.x) * bounds.width, y: (1 - CGFloat(aim.y)) * bounds.height)
+            guard let worldRay = view.ray(through: point) else { return }
+            ray = Ray(origin: CoreBridging.vec(worldRay.origin), direction: CoreBridging.vec(worldRay.direction))
+        }
         let (outcome, events) = round.shoot(ray: ray, at: now)
         range = round
         apply(events)
