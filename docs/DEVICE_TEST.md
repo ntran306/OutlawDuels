@@ -111,11 +111,12 @@ Clear about 2 x 2 m of floor first: this one makes you step sideways.
       is that you win a bit more than half of the points).
 - [ ] Debug readout: render ______ fps during the duel (target >= 55).
 
-## 6. QR join (no networking yet)
+## 6. QR join (the code only; a real match is §9)
 
-- [ ] Host: the lobby shows a QR code.
+- [ ] HOST A DUEL: the lobby shows a QR code and "YOU" in the list.
 - [ ] On the laptop: `python tools\join_qr.py`, show the code. Join on the phone scans it
-      within ~2 s and logs `join_code_scanned`.
+      within ~2 s and logs `join_code_scanned`. Nobody answers that code, so after 5 s the
+      menu says CANNOT REACH THE HOST.
 - [ ] `python tools\join_qr.py --bad`: the phone rejects it (`join_code_rejected`)
       without crashing.
 
@@ -146,6 +147,51 @@ it on, in the Practice Range:
 - [ ] 10 shots at the 5 m target with it on, then 10 with it off: hits on ______ / off
       ______. If the reticle sits off the fingertip or moves the wrong way, turn it off
       and say which way it was off; the mapping is one line to fix.
+
+## 9. One phone against the laptop, over Wi-Fi (added 2026-12-24)
+
+This tests the network, the clock and reconnecting without a second phone. The laptop runs
+the match and the bot. Phone and laptop on the same Wi-Fi.
+
+On the laptop: `python tools\bot_host.py`. If Windows asks whether `odhost` may
+use the network, allow it, for public networks too when Windows lists the Wi-Fi as public
+(it needs UDP 7777 and TCP 7778 from the phone). A QR code opens.
+
+- [ ] JOIN A DUEL, scan the code. iOS asks for the local network the first time: allow it,
+      and join again if the menu says CANNOT REACH THE HOST meanwhile.
+- [ ] The lobby lists YOU and BOT within 1 s of the scan; the duel starts 3 s later without
+      a marker, and the outlaw stands 3 m in front of you.
+- [ ] Your hits count (its health bar drops) and its shots hurt you. Compared with DUEL THE
+      BOT inside the phone, does it feel later? ______
+- [ ] Play to 5. The next duel starts by itself 8 s after the result.
+- [ ] Mid-duel, switch Wi-Fi off for 5 s and on again: CONNECTING AGAIN…, then the duel goes
+      on with its score. If Wi-Fi takes longer than about 9 s, the menu says LOST THE HOST.
+- [ ] Mid-duel, press Home, wait 5 s, come back: same.
+- [ ] Ctrl+C on the laptop: the phone is back on the menu within ~10 s with LOST THE HOST.
+- [ ] Debug readout: render ______ fps (target >= 55).
+
+If the phone never gets in: is the Wi-Fi a guest network (those often keep devices apart)?
+Try the phone's hotspot with the laptop on it.
+
+## 10. Two phones (added 2026-12-24)
+
+Needs a second iPhone (XS or newer, iOS 17 or newer) with this app. **Clear the space. Shots
+still pass through walls.**
+
+- [ ] Phone A: HOST A DUEL. Phone B: JOIN A DUEL, scan. Both lobbies list two players.
+- [ ] Both switch on the 3-2-1 count; A taps START. A shows the star marker.
+- [ ] B points at it from about half a metre: the ring fills. Time to sync: ______ s
+      (target <= 5). If the advice line sticks on one text, which? ______
+- [ ] The count ends on both phones at the same moment (within a blink).
+- [ ] The other player's disc floats 0.3 m above their phone. Stand 5 m apart: it is off by
+      about ______ m sideways (target <= 0.25). If it is off by the same amount
+      in the same direction every time, note which way: that is `markerRightM`/`markerUpM`.
+- [ ] Fire at the head: hits count on both phones, and both show the same score to 5.
+- [ ] A taps AGAIN: the next duel starts without a scan.
+- [ ] B locks the phone for 5 s and returns: B is asked to scan, A is offered SHOW THEM THE
+      MARKER, and the score is kept.
+- [ ] A leaves: B is told THE HOST LEFT.
+- [ ] After 10 min: A's phone (the host) is ______ warm, ______ fps.
 
 ## Results
 

@@ -59,10 +59,16 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
 - Bot duel (2026-12-24, not run on a device (U)): "DUEL THE BOT" on the menu, first to 5 or
   3 min. Phase 3a is complete in `Core` (`MatchHost`, `MatchClient`, `LifeStateMachine`,
   `MatchStateMachine`, `PoseHistory`, `BotPlayer`, `BotDuel`), and the duel runs the real
-  host and client over `LoopbackNetwork` inside one phone. Two phones cannot play each other
-  yet: that needs `NetworkTransport` and room sync (3b, 3c; `PLAN.md` §17 "Progress and
-  order" lists what moved there). A director tunes the bot's skill to the player
+  host and client over `LoopbackNetwork` inside one phone. A director tunes the bot's skill to the player
   (`UserDefaults` key `botSkill`); by design it never touches matches between people.
+- Phone to phone (2026-12-24, `PLAN.md` §10.7, not run on a device (U)): HOST A DUEL and JOIN
+  A DUEL play a real duel over Wi-Fi. `Core` package target `CoreSockets` (plain non-blocking
+  sockets on iOS, macOS, Linux and Windows), `MatchSession` (client, on the host phone also
+  `MatchHost`), room sync from the star marker on the host's screen, reconnect with the score
+  kept. The shared frame is the host phone's AR frame, so the host leaving the app ends the
+  match. `python tools/bot_host.py` hosts a bot on the laptop: the way to test the network
+  with one iPhone (`docs/DEVICE_TEST.md` §9). `App/Modes/DuelMode.swift` runs both kinds of duel
+  through the `DuelRun` protocol. **Shots pass through walls** until §8 conditions 2–3 are built.
 - CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
   scarce (jobs were cancelled after 15 min of waiting).
   GitHub drops its Intel Mac runners in 2027 (notice in the 2026-12-24 run), so this must

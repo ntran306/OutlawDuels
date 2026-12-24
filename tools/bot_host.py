@@ -4,7 +4,8 @@
     python tools/bot_host.py --skill 0.2      # an easier bot; other options go to odhost
     python tools/bot_host.py 192.168.1.20     # when the laptop has several addresses
 
-Windows may ask whether odhost may use the network: allow it on private networks.
+Windows may ask whether odhost may use the network. Allow it for the kind of network the
+laptop is on; Windows calls most Wi-Fi networks public.
 Ctrl+C stops it.
 """
 

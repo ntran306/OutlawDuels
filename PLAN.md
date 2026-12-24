@@ -577,7 +577,7 @@ public struct WelcomeMsg: Sendable {
 public enum JoinRejectReason: UInt8, Sendable { case versionMismatch = 1, wrongMatch = 2, full = 3, matchInProgress = 4 }
 
 // host -> all, TCP, on any change and every 1.0 s during LIVE.
-// 1 + sum over players of (9 + n): count, then per player 1+1+1+1+1+1+1+1+1+n. 251 bytes at 10 players with 16-byte names.
+// 1 + sum over players of (10 + n): count, then per player 1+1+1+1+1+1+1+1+1 (flags, §10.7)+1+n. 261 bytes at 10 players with 16-byte names.
 public struct RosterEntry: Sendable {
     public var playerId: UInt8
     public var team: Team
@@ -1261,13 +1261,13 @@ permission prompt. No Bonjour and no multicast entitlement: joining is by the QR
 | `DevicePoseMsg` | client -> host | UDP, sequenced | 20 Hz | 28 |
 | `PoseBatchMsg` | host -> each client | UDP, sequenced | 20 Hz | 4 + 28 per player (284 at 10 players) |
 | `HelloMsg` / `WelcomeMsg` / `JoinRejectMsg` | client -> host / host -> client | TCP | on join | 27 + n / 12 / 1 (§1B.9) |
-| `RosterMsg` | host -> all | TCP | per change + every 1 s during LIVE | 1 + (9 + n) per player (§1B.9) |
+| `RosterMsg` | host -> all | TCP | per change + every 1 s during LIVE | 1 + (10 + n) per player (§1B.9, §10.7) |
 | `ShotMsg` | client -> host | UDP and TCP | per shot, <= 6.7 Hz | 46 |
 | `HitMsg` | host -> all | UDP and TCP | per hit | 17 |
 | `ShotFxMsg` (tracer for others) | host -> all but the shooter | UDP | per accepted shot | 32: `shotId` 2, `shooterId` 1, `weapon` 1, `serverTimeMs` 4, `origin` 12, `end` 12 |
 | `LifeStateMsg` | host -> all | TCP | per change | 12 (fields in §12) |
 | `MatchStateMsg` | host -> all | TCP | per change + every 1 s | 25 (fields in §12; flags bit 0 = `useCount`, §10.2) |
-| `SyncPoseMsg` (host pose during §6) | host -> syncing client | UDP, sequenced | 20 Hz | 28 |
+| `LobbyVoteMsg` (§10.7) | client -> host | TCP | per tap | 2 |
 | `ClockPingMsg` / `ClockPongMsg` | client -> host / host -> client | UDP | 8 on join, then 1 every 5 s | 9 / 16 |
 | `KillcamClipHeader` + `KillcamChunkMsg` | via host | TCP | on kill | 22 header; chunk = 4 + <= 32,000 |
 
@@ -1396,7 +1396,7 @@ sphere at `atSec`; the host repeats it from its own `PoseHistory` with radius 1.
 the 1.0–30 m range widened by the same 1.0 m margin. Left for 3b: the three reconnect
 attempts of §10.4 (they need a transport that can dial again) and §8 conditions 2 and 3.
 
-### 10.7 Phone to phone: sockets, room sync, reconnect (plan, 2026-12-24)
+### 10.7 Phone to phone: sockets, room sync, reconnect (built 2026-12-24)
 
 First part of Phase 3b: two phones, or one phone and the laptop, play a whole duel over
 Wi-Fi. Not in this part: §8 conditions 2 and 3 (**shots pass through walls until then**),
@@ -1431,7 +1431,7 @@ average) at the host per shot; a wait on the socket can replace that later.
 | JOINING | JOINED | `WelcomeMsg` |
 | JOINING | JOINING, dials again | The connection closed, 1.0 s ago |
 | JOINING | CLOSED (`unreachable`) | 5.0 s without a welcome |
-| JOINING, RECONNECTING | CLOSED (`rejected`) | `JoinRejectMsg` |
+| any but CLOSED | CLOSED (`rejected`) | `JoinRejectMsg`; reason 5 `hostLeft` is sent to everyone when the host's owner leaves |
 | JOINED | RECONNECTING, attempt 1 | Nothing from the host for 3.0 s, or the connection closed |
 | RECONNECTING | attempt 2, 3 | 2.0 s after the attempt before |
 | RECONNECTING | JOINED | `WelcomeMsg`; clock and poses start over |
@@ -1450,9 +1450,10 @@ host's frame from the host's pose at that server time (`PoseHistory`).
 | Item | Rule |
 |---|---|
 | Marker centre from the host's pose | ARKit's camera axes with the phone upright: +X down, +Y right (seen from the front), +Z out of the screen. Centre = position + rotation * (`-markerUpM`, `markerRightM`, 0) with `markerRightM` -0.022, `markerUpM` -0.045 (tunable, iPhone 12, (U)); normal = +Z |
-| A sample counts | normal within 30 degrees of horizontal in both frames; distance 0.25–1.0 m; host speed <= 0.05 m/s |
+| A sample counts | normal within 30 degrees of horizontal in both frames; distance 0.3–0.8 m; host speed <= 0.05 m/s |
 | Accepted | in the last 1.0 s: >= 20 samples over >= 0.8 s, circular std of yaw <= 1.0 degree, std of position <= 0.01 m |
 | Shown otherwise | "MOVE CLOSER", "MOVE BACK", "FACE THE SCREEN", "HOST: HOLD STILL", "HOLD STILL" (enough samples, too much spread) |
+| Where the marker is drawn | In the middle of the host's screen: that is what `markerRightM` and `markerUpM` describe |
 | Marker image | `App/Resources/sync_marker.png` from `tools/make_marker.py`, shown 60 mm wide at full brightness; `ppi` by model in `Core/Math/DisplayTable.swift` |
 
 **`MatchSession`** (`Core/Match/MatchSession.swift`) is what the app runs, as `BotDuel` is for the bot:
@@ -1474,7 +1475,23 @@ Leaving the app: a client loses its AR frame and its sockets, so it must scan ag
 returns (its slot waits 30 s). The host leaving the app ends the match: its frame was the
 shared one. Pause is only a menu here; the match goes on.
 
-**Acceptance**
+**As built**
+
+| Part | Where |
+|---|---|
+| Sockets | `Core/Sources/CoreSockets/` (`Socket.swift` the per-system shim, `SocketTransport.swift`) |
+| Match on a phone | `Core/Match/MatchSession.swift`, `DuelRun.swift`; `App/Modes/DuelMode.swift` runs either kind of duel, `OpponentScene.swift` draws a person as the §1B.8 disc |
+| Marker | `App/Tracking/MarkerTracker.swift`: ARKit searches for it only on the sync screen; `App/UI/Screens/SyncViews.swift` |
+| Laptop host | `Core/Match/BotServer.swift`, `Core/Tools/odhost`; `python tools/bot_host.py` builds it, finds the laptop's address and shows the QR (own encoder, `tools/qr.py`). It starts 3 s after a phone joins and again 8 s after each result |
+| Again | The host's button; nobody scans again. A client that lost its frame rejoins untracked, and after 3 s the host is offered SHOW THEM THE MARKER |
+| Off by a bit | A client can open the menu and tap SCAN THE HOST AGAIN |
+| Clock on Windows | `SystemTime` uses `SuspendingClock` there: `systemUptime` moves in steps of about 16 ms |
+
+Known limits: shots pass through walls (§8 conditions 2 and 3 are not built); 2 players; marker
+offsets are measured for the iPhone 12 only and by drawing, not on the device (U); a call or
+leaving the app on the host's phone ends the match.
+
+**Acceptance** (the first three are met, 2026-12-24)
 
 - `Core`: every row of the two tables above has a test; the solver, fed 60 Hz samples with 0.3 degrees and 3 mm of noise, is within 0.5 degrees and 1 cm; with the noise doubled past the limits it does not accept.
 - Real sockets on 127.0.0.1, on Windows, Linux and macOS: 2 clients play a duel to 5; a refused join gets its reason; a stranger's datagram is dropped; killing one client's sockets mid-duel is followed by a rejoin with its score in <= 3 s.
@@ -1897,6 +1914,8 @@ and player detection) was built before the recorder.
 | Networking core (part of Phase 3a) | Built 2026-12-23 in `Core/Net` and `Core/Match`: codec, `Transport`, `MessageLink`, `LoopbackTransport`, `ServerClock`, `MatchHost` (handshake, roster, shot validity, damage, reconnect). In the app only through the bot duel, inside one phone |
 | Bot, match and life rules (rest of Phase 3a) | Built 2026-12-24, 282 tests in `Core` in all: `LifeStateMachine`, `MatchStateMachine`, `PoseHistory`, `MatchClient` (§10.6), `ShotFxMsg`, `PoseBatchMsg` at 20 Hz, the host's check of the hit ray, the "client silent" rule, `BotPlayer` and `BotDirector` (§1B.4). A test plays ten bots to a finished team deathmatch over a lossy network. **Moved to 3b**, where the second phone needs them: `SyncPoseMsg`, `LobbyVoteMsg`, the client's reconnect attempts, §8 conditions 2–3, the 20 m pose sanity check. `KillcamChunkMsg` waits for Phase 5 |
 | Bot duel in the app | Built 2026-12-24: menu "DUEL THE BOT", `BotDuelMode`, `DuelScene`, HUD, dead and result screens (`docs/GUI.md` §5.3). A shot counts where the bot was when it was aimed (`GunSnapshot.shotAimSec`). Not run on a device (`docs/DEVICE_TEST.md` §5b) |
+| Phone to phone, first part of Phase 3b (§10.7) | Built 2026-12-24, 314 tests in all on Linux and under Xcode's Swift, those of `CoreSockets` over real sockets: `SocketTransport`, `MatchSession`, room sync by marker, reconnect, lobby votes, lobby and sync screens, `odhost` with a bot on the laptop. Two separate programs played a duel to 5 on the laptop. Not run on a device (`docs/DEVICE_TEST.md` §9 needs one phone, §10 two) |
+| Rest of Phase 3b | §8 conditions 2–3 (**shots pass through walls until then**), the 20 m pose check, F1 and F3 measurements, printed marker |
 | 0f, 0g | Not started |
 
 Order from here (each step only after the one before it):

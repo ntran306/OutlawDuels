@@ -105,17 +105,17 @@ Layout values assume 390 x 844 pt (iPhone 12); positions are fractions so other 
 | Screen | Background | `SunPose` | Content, top to bottom | Build |
 |---|---|---|---|---|
 | `launch` | Sky + skyline | (0.50, 0.38, 200) | Sun with finger gun; wordmark OUTLAW / DUELS two lines centred at y 0.60, `cream` with a hard offset shadow (`night` 35 %, radius 0, y 2 pt) because the sky there gives only about 3.3:1; caption "DRAW AT HIGH NOON" at y 0.74 in `night` | Now |
-| `menu` | Sky + skyline | (0.50, 0.14, 96) | Title "OUTLAW DUELS" one line at y 0.24; buttons from y 0.36: Practice Range (primary), Duel the Bot (secondary, 2026-12-24), Host a Duel, Join a Duel (both secondary, disabled at 40 % opacity until Phase 3), Settings (tertiary); caption version "v0.1 (build n)" at bottom margin 24 above the skyline text-safe area | Now |
+| `menu` | Sky + skyline | (0.50, 0.14, 96) | Title "OUTLAW DUELS" one line at y 0.24; buttons from y 0.36: Practice Range (primary), Duel the Bot (secondary, 2026-12-24), Host a Duel, Join a Duel (both secondary), Settings (tertiary); after a match between phones ended early, a card at the bottom says why (`night` 85 %, title in `caption`, one or two lines in `body`; a tap closes it); caption version "v0.1 (build n)" at bottom margin 24 above the skyline text-safe area | Now |
 | `settings` | Sky, no skyline | (0.86, 0.08, 56) | Back (tertiary, top left); title "SETTINGS"; rows 56 pt high on `night` 50 % rounded 16: Effects volume slider, Ambience volume slider, Haptics toggle, Shapes on markers toggle, Reduce motion (follows the system; read-only note), Dev server field (existing), Tuning revision | Now |
 | `practiceBriefing` | Sky + skyline | (0.18, 0.12, 72) | Back; title "PRACTICE RANGE"; three numbered steps in `body` (1 Point your finger gun at a target, thumb up. 2 Drop your thumb to fire. 3 Take your hand out of view to reload.); best score caption; toggle row "3-2-1 count" (default on, `UserDefaults` key `practiceCount`); Start (primary) at bottom margin 48. For `GameKind.botDuel`: title "DUEL THE BOT"; steps 1 Aim for the head. The bot stands 3 m in front of you. 2 When its arm comes up, step aside: it fires where you were. 3 First to 5 wins. It gets better when you win.; caption "BOT LEVEL n" | Now |
 | `countdown` | Camera | none | Shown only when a count was voted (§7.1). Digit "3", "2", "1" then "DRAW" centred, `countdown` style ("DRAW" at 96 pt), `cream` with 2 pt `night` outline | Now |
 | `match` | Camera | none | HUD of §5. While the match is in STANDOFF (§7.1): caption "FIRE WHEN READY" in `caption` style, white with the HUD shadow, centred at y 0.16; it fades out in 150 ms at the first shot | Now, fake values |
-| `results` | Camera under `night` 70 % scrim | none | Caption "ROUND OVER" (or "YOU WIN" / "YOU LOSE" in duels); score in Alfa Slab 72; three stat rows (shots, hits, accuracy %); Again (primary), Menu (secondary). Bot duel: "YOU WIN" (`sun`) / "YOU LOSE" / "DRAW", the score as "5 – 3", and a fourth row NEXT BOT LEVEL "n OF 10" | Now |
-| `lobby` | Sky + skyline | (0.82, 0.12, 72) | Back; title "LOBBY"; join QR 220 pt on `cream` rounded 16 (host only; 196 pt code plus 12 pt quiet zone, drawn with `.interpolation(.none)`), under it a `night` 50 % panel rounded 16 with "PLAYERS SCAN THIS" and the address in `caption`; with no Wi-Fi address the panel says "Join Wi-Fi or turn on Personal Hotspot" instead of a QR; a client instead sees "FOUND THE HOST" and the address and match number in the panel; roster rows: colour disc 20 pt (plus glyph if on), "PLAYER n", ready dot, count-vote mark ("3-2-1" in `caption` when that player votes for a count); toggle row "Vote for 3-2-1 count" (each player, default off); Start (primary, host only) | Phase 3 |
+| `results` | Camera under `night` 70 % scrim | none | Caption "ROUND OVER" (or "YOU WIN" / "YOU LOSE" in duels); score in Alfa Slab 72; three stat rows (shots, hits, accuracy %); Again (primary), Menu (secondary). Bot duel: "YOU WIN" (`sun`) / "YOU LOSE" / "DRAW", the score as "5 – 3", and a fourth row NEXT BOT LEVEL "n OF 10". Between phones the host has Again; a client reads "THE HOST STARTS THE NEXT DUEL" | Now |
+| `lobby` | Sky + skyline | (0.82, 0.12, 72) | Back; title "LOBBY"; host only: join QR 196 pt on `cream` rounded 16 with "THE OTHER PLAYER SCANS THIS" and the address under it, or a panel "NO WI-FI ADDRESS"; client until it is in: "CONNECTING TO THE HOST…"; roster panel (`night` 50 %, rounded 16): colour disc 16 pt, "YOU" / "THE OTHER PLAYER" / "BOT", "3-2-1" for a vote, "GONE" while disconnected, "WAITING FOR ANOTHER PLAYER…"; toggle "3-2-1 COUNT, IF BOTH WANT IT" (default off); Start (primary, host only, 50 % opacity until two are in), a client reads "THE HOST STARTS THE DUEL" | Now (2026-12-24) |
 | `join` | Camera | none | Back (tertiary, `cream`, HUD shadow, top left); caption "SCAN THE HOST'S CODE" at y 0.22, white with the HUD shadow; 240 pt bracket frame (four corners 36 pt long, `cream` 3 pt) centred; under it one `caption` line for a code that is not ours ("NOT AN OUTLAW DUELS CODE" or "MADE BY A NEWER VERSION — UPDATE THE APP"), shown 2.0 s (T). A found code plays `ui_confirm` and goes to `lobby` | Now (2026-11-26) |
-| `sync` | Camera | none | Caption "SCAN THE HOST'S SCREEN"; 240 pt square bracket frame `cream` 3 pt; progress ring `sun` | Phase 3 |
-| `dead` | Camera under `night` 55 % scrim | none | Title "DOWN"; caption "BACK IN n" counting `RESPAWN_WAIT_S`; killer's colour disc 28 pt | Now, bot duel (2026-12-24) |
-| `pause` | Camera under `night` 70 % scrim | none | Resume (primary), Settings (secondary), Leave (tertiary, `danger` text) | Now |
+| `sync` | Host: `night`. Client: camera | none | Leave (tertiary, top left). Host: the marker 60 mm wide in the exact middle at full brightness, above it "HOLD STILL, SCREEN TO THE OTHER PLAYER", below "THEY POINT THEIR CAMERA AT THIS". Client: "SCAN THE HOST'S SCREEN" at y 0.22; 240 pt bracket frame `cream` 3 pt; progress ring 72 pt `sun` 6 pt; one line of advice under the frame ("POINT AT THE STAR, HALF A METRE AWAY", "MOVE CLOSER", "MOVE BACK", "FACE THE SCREEN, BOTH PHONES UPRIGHT", "HOST: HOLD STILL", "HOLD STILL"); then "READY — WAITING FOR THE OTHERS" | Now (2026-12-24) |
+| `dead` | Camera under `night` 55 % scrim | none | Title "DOWN"; caption "BACK IN n" counting `RESPAWN_WAIT_S`; killer's colour disc 28 pt | Now (2026-12-24) |
+| `pause` | Camera under `night` 70 % scrim | none | Resume (primary), Settings (secondary), Leave (tertiary, `danger` text). Between phones: title "MENU", "THE DUEL GOES ON", and for the client SCAN THE HOST AGAIN (secondary) | Now |
 | `terms` | Sky, no skyline | (0.86, 0.08, 56) | Title "BEFORE YOU PLAY"; the text of `App/Resources/Terms/terms_v1.txt` in `body` style, `cream`, in a scroll view on a `night` 50 % panel rounded 16, from y 0.20 to 96 pt above the bottom safe edge, inner padding 16, section headings in `caption` style; "I AGREE" (primary) at bottom margin 24, at 40 % opacity and not tappable until the text has been scrolled to its end. Opened from Settings: the same screen with Back (tertiary, top left) and no Agree button. `PLAN.md` §1B.10 | Pass 2 |
 | `cameraDenied` | Sky + skyline | (0.50, 0.14, 96) | Title "CAMERA NEEDED"; `body` line "Outlaw Duels sees the room and your hand through the camera. Allow it in Settings to play."; Open Settings (primary, opens `UIApplication.openSettingsURLString`); Back (tertiary). Shown in place of the dusk when `AVCaptureDevice.authorizationStatus(for: .video)` is `.denied` or `.restricted` (`PLAN.md` §1B.9) | Pass 2 |
 | `safety` | Camera under `night` 70 % scrim | none | Title "CLEAR THE SPACE"; `body` line "Watch your step, the furniture and the people around you."; Ready (primary). Shown once per match before the count or standoff (`PLAN.md` §1B.9) | Pass 2 |
@@ -167,6 +167,19 @@ HUD micro-animations (each one view, opacity/scale/offset only):
 | It is hit | Head `cream` for 70 ms, the §5.1 hit marker, `hit` sound; no points float |
 | It is beaten | Falls on its back in 350 ms; "BOT DOWN" stamp (the bullseye stamp of `docs/FEEL.md` §4) and `bull`; gone after `botKillcamS`; back at 60 % -> 100 % size in 180 ms, blinking at 5 Hz while protected |
 | HUD | Top centre: "YOU 2 – 1 BOT", the clock "2:41" (`sun` from 30 s), the bot's health bar 120 x 5 pt in its colour; "◀ BOT" or "BOT ▶" at the screen edge while it is more than 16 degrees off centre (T); "LOST THE ROOM — MOVE THE PHONE SLOWLY" while the player is UNTRACKED |
+
+### 5.4 Duel between phones (added 2026-12-24)
+
+As §5.3, with these differences.
+
+| Item | Drawing |
+|---|---|
+| Opponent | A disc in their colour, 0.12 m across with a `night` rim, 0.30 m above their phone, always facing this phone (`PLAN.md` §1B.8); grey while their tracking is lost, blinking at 5 Hz while protected, gone while they are down |
+| Their shot | The same streak, from their phone, in their colour |
+| They are hit, beaten | Disc `cream` for 70 ms; "GOT 'EM" stamp and `bull` |
+| HUD | "YOU 2 – 1 THEM"; "◀ THEM", "THEM ▶"; the own disc in the own colour |
+| Connection | "LOST THE HOST — CONNECTING AGAIN…" in a pill 150 pt above the bottom |
+| The other phone lost the room for 3 s | The host is offered SHOW THEM THE MARKER (secondary, same place); it covers the screen with the marker until a tap or until they are back |
 
 ### 5.1 Combat effects (added 2026-11-26)
 
@@ -289,7 +302,13 @@ public func sunPose(for s: Screen) -> SunPose?        // nil on camera screens
 | practiceBriefing | `tapStart` then `cameraReady`, `useCount` true | countdown | dusk | `ui_confirm` |
 | practiceBriefing | `tapStart` then `cameraReady`, `useCount` false | match (STANDOFF) | dusk | `ui_confirm` |
 | lobby | `tapBack` | menu | sunSlideBack | `ui_back` |
-| lobby | `tapStart` (Phase 3) | sync | dusk | `ui_confirm` |
+| lobby | `matchStarted` (starts the camera) then `cameraReady` | sync | dusk | `ui_confirm` |
+| lobby | `hostLost` | menu, with the reason | sunSlideBack | `ui_back` |
+| sync, results | `backToLobby` | lobby | dawn | `ui_back` |
+| sync | `tapLeave` | menu | dawn | `ui_back` |
+| match, dead, pause | `realign` (this phone lost the shared frame) | sync | scrimIn | — |
+| pause (between phones) | `roundEnded`; `died` | results; dead | scrimIn | as from match |
+| results (between phones) | `allSynced`: the host tapped Again | countdown or match | scrimOut | `cock` |
 | sync | `allSynced`, `useCount` true | countdown | cut | — |
 | sync | `allSynced`, `useCount` false | match (STANDOFF) | cut | `cock` |
 | countdown | `countdownFinished` (2400 ms) | match | cut | `count_tick` x3, `count_draw` |
