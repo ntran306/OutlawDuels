@@ -1381,7 +1381,7 @@ comes back into the state the clock has reached, not into a killcam that restart
 | Client returns | Reconnects with the same `playerGuid` within 30 s | Restored with its score, to RESPAWNING from COUNTDOWN on and to ALIVE before it; must pass a pose sanity check (position within 20 m of origin) or re-sync |
 | Client gone | DISCONNECTED for > 30 s | Slot freed; team continues short-handed |
 | Host silent | Client receives no host message for 3.0 s | "Reconnecting" overlay; 3 attempts 2.0 s apart |
-| Host lost | All 3 attempts fail (about 9 s after the last message) | `MatchEnd(reason = HostLost)`; show the last known scoreboard; return to MENU. No host migration in v1. |
+| Host lost | All 10 attempts fail (about 23 s after the last message, §10.8) | `MatchEnd(reason = HostLost)`; show the last known scoreboard; return to MENU. No host migration in v1. |
 | Tracking lost | UNTRACKED for > 10 s | Prompt that player to re-scan the host marker; the match continues |
 | App backgrounded | SwiftUI `scenePhase` becomes `.background` | Treated as client silent; on resume the AR session relocalises, then the "client returns" row applies |
 

@@ -116,7 +116,7 @@ Clear about 2 x 2 m of floor first: this one makes you step sideways.
 
 - [ ] HOST A DUEL: the lobby shows a QR code and "YOU" in the list.
 - [ ] On the laptop: `python tools\join_qr.py`, show the code. Join on the phone scans it
-      within ~2 s and logs `join_code_scanned`. Nobody answers that code, so after 5 s the
+      within ~2 s and logs `join_code_scanned`. Nobody answers that code, so after 20 s the
       menu says CANNOT REACH THE HOST.
 - [ ] `python tools\join_qr.py --bad`: the phone rejects it (`join_code_rejected`)
       without crashing.
