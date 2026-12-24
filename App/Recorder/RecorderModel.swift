@@ -229,6 +229,4 @@ final class RecorderModel: ObservableObject {
         }
         reset()
     }
-
-    /// e.g. "iPhone13,2" for an iPhone 12.}
 }
