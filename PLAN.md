@@ -491,13 +491,15 @@ phones as can be borrowed.
 | Area | Rule |
 |---|---|
 | Version check | `PROTOCOL_VERSION: UInt16 = 1`, raised on any change to §12. Sideloaded phones can easily carry different builds; a mismatch is refused at join with a clear message on both screens. |
-| Handshake | The client's first TCP message is `HelloMsg`. The host answers `WelcomeMsg`, or `JoinRejectMsg` and closes. Shapes below. |
+| Handshake | The client's first TCP message is `HelloMsg`. The host answers `WelcomeMsg`, or `JoinRejectMsg` and closes. Shapes below. The host reads `protocolVersion` before the rest, because another version's hello may not decode; so the type numbers of `hello` (1) and `joinReject` (3) and that first field never change in any version. |
 | Join window | New players join in LOBBY only. Later, a `playerGuid` already in the match reconnects (§10.4); anyone else gets `matchInProgress`. |
 | Datagram sender check | The host accepts a UDP message only from an address that holds an accepted TCP connection, and only if its `playerId` is that connection's slot. Others are dropped and counted. |
 | Small-message latency | TCP connections set `NWProtocolTCP.Options.noDelay = true`, so a 17-byte `HitMsg` is not held back waiting to be batched. |
 | Bulk data | Killcam clips (Phase 5) travel on a second TCP connection, port 7779, so a 1 MB clip never delays hits, health or state on port 7778. |
 | Stalled client | If a client's unsent TCP data exceeds 256 kB (T) or is older than 3.0 s, the host drops that client; it then follows the reconnect rules of §10.4. |
-| Shot validity | The host accepts a `ShotMsg` only if: the shooter was ALIVE at `shot.serverTimeMs`; the target was ALIVE at that time; `now - shot.serverTimeMs` is within -50 to +400 ms (T); and the `shotId` is not among the shooter's last 64. A shot fired before the shooter died still counts, so two players can kill each other. |
+| Shot validity | The host accepts a `ShotMsg` only if: the shooter was ALIVE or PROTECTED at `shot.serverTimeMs` (a PROTECTED player's shot counts and ends the protection, §10.3); the target was ALIVE at that time; `now - shot.serverTimeMs` is within -50 to +400 ms (T; see the next row); and (`shooterId`, `shotId`) is not among that shooter's last 64. A death counts from the moment the host applies the killing hit, not from that shot's own time, so a shot fired before the shooter heard of its death still counts and two players can kill each other. |
+| Shot age (to build with the client) | `serverTimeMs` is the lookback aim sample's time, up to 250 ms before the shot (§7.3), so a slow thumb pull leaves only 150 ms of the 400 for the network, less than one TCP retransmission. Raise `NetConfig.shotMaxAgeMs` to 600 (T) = 250 lookback + 350 network; accepted at 590 ms, refused at 610 ms. Pose history stays 1.0 s, which covers it. |
+| Health flicker (to build with the client) | A `RosterMsg` sent just before a hit arrives by TCP after the hit's UDP copy and would raise the victim's health again until the next roster. For 300 ms (T) after applying a `HitMsg`, the client takes the lower of its own hp and the roster's for that target, unless a `LifeStateMsg` moved that player to PROTECTED in between. |
 | Bad packets | Every decode is bounds-checked and throws; a bad message is dropped and counted, never a crash. |
 | State repair | On connect and reconnect the host sends `WelcomeMsg`, `RosterMsg` and `MatchStateMsg`. During LIVE, `RosterMsg` (health, life state, score for everyone) is resent every 1.0 s, so any missed change heals within a second. |
 | Re-sync | `DevicePoseMsg.flags` bits 1–3 carry the sender's alignment epoch (0–7, +1 on each accepted sync). When a receiver sees it change, it resets that player's position filter (§5.1) and drift offset (§1B.7). |
@@ -750,7 +752,8 @@ Phase 6 (§17).
   `ARFrame.timestamp` (also seconds of uptime) and are converted when a shot is built.
   `Core/Net/ServerClock.swift` keeps the offset `serverTime = localUptime + offset`: on join
   the client sends 8 `ClockPingMsg` 100 ms apart, each pong gives
-  `offset = tServer - (t0 + rtt/2)`, and the **median** is used; it re-estimates every 5 s
+  `offset = tServer - (t0 + rtt/2)`, and the **median** is used. Lost pings: the burst ends
+  0.5 s (T) after the last ping with the pongs that arrived, and starts over if none did. It re-estimates every 5 s
   (T) from 1 ping and moves the offset by at most 2 ms per update (slew, never a jump).
   Target accuracy +/- 5 ms (T)(U); the host's own offset is 0.
 - **Player id**: `UInt8` slot 0–9 assigned by the host; it is also the colour index (§1B.8). `UUID playerGuid` persists on the
@@ -1100,8 +1103,9 @@ tested (no friendly fire). Practice Range targets skip condition 3.
 Known limits, accepted for v1: the shooter decides, so it is cheatable; a person standing
 in the line within the depth tolerance of the target still counts as the target being visible.
 
-Host sanity check on a claimed hit (reject otherwise): match is LIVE; shooter and target
-ALIVE and on different teams; >= 150 ms since the shooter's previous shot; host's own
+Host sanity check on a claimed hit (reject otherwise): match is LIVE, or in STANDOFF, where
+the first accepted shot opens LIVE at its own time (§10.2); the life states of §1B.9; shooter
+and target on different teams; >= 150 ms since the shooter's previous shot; host's own
 recomputation of condition 1 from its pose history passes with radius `HOST_CHECK_RADIUS_M`
 1.25 m (T, §1B.7); and the shot passes the validity rules of §1B.9.
 The host keeps 1.0 s of poses per player (20 samples).
@@ -1200,8 +1204,12 @@ is the `Transport` (§12) that carries them. `App/Net/MatchNetwork` routes decod
 to the match code.
 
 Reliable messages travel over TCP. Unreliable messages travel over UDP with a `UInt16`
-sequence number per sender and type; a receiver drops any message whose sequence is not
-newer than the last applied one (`Int16(truncatingIfNeeded: seq &- last) > 0`).
+sequence number per sender and type. For the messages marked "sequenced" in §10.1 (poses
+only), a receiver drops any whose sequence is not newer than the last applied one
+(`Int16(truncatingIfNeeded: seq &- last) > 0`); an older shot is a different shot, so shots and
+hits are never dropped by sequence. `ShotMsg` and `HitMsg` go over UDP **and** TCP; the
+receiver applies the first copy and drops the second by (`shooterId`, `shotId`)
+(`ReliableDedupe`, `docs/FEEL.md` §2.2 #6).
 
 iOS needs `NSLocalNetworkUsageDescription` and `NSCameraUsageDescription` in `Info.plist`
 (set in `project.yml`, §2). The first connection triggers the system's Local Network
@@ -1215,11 +1223,11 @@ permission prompt. No Bonjour and no multicast entitlement: joining is by the QR
 | `PoseBatchMsg` | host -> each client | UDP, sequenced | 20 Hz | 4 + 28 per player (284 at 10 players) |
 | `HelloMsg` / `WelcomeMsg` / `JoinRejectMsg` | client -> host / host -> client | TCP | on join | 27 + n / 12 / 1 (§1B.9) |
 | `RosterMsg` | host -> all | TCP | per change + every 1 s during LIVE | 1 + (9 + n) per player (§1B.9) |
-| `ShotMsg` | client -> host | TCP | per shot, <= 6.7 Hz | 46 |
-| `HitMsg` | host -> all | TCP | per hit | 17 |
+| `ShotMsg` | client -> host | UDP and TCP | per shot, <= 6.7 Hz | 46 |
+| `HitMsg` | host -> all | UDP and TCP | per hit | 17 |
 | `ShotFxMsg` (tracer for others) | host -> all | UDP | per shot | 32 |
-| `LifeStateMsg` | host -> all | TCP | per change | 12 |
-| `MatchStateMsg` | host -> all | TCP | per change + every 1 s | 25 (24 + 1 flags byte; bit 0 = `useCount`, §10.2) |
+| `LifeStateMsg` | host -> all | TCP | per change | 12 (fields in §12) |
+| `MatchStateMsg` | host -> all | TCP | per change + every 1 s | 25 (fields in §12; flags bit 0 = `useCount`, §10.2) |
 | `SyncPoseMsg` (host pose during §6) | host -> syncing client | UDP, sequenced | 20 Hz | 28 |
 | `ClockPingMsg` / `ClockPongMsg` | client -> host / host -> client | UDP | 8 on join, then 1 every 5 s | 9 / 16 |
 | `KillcamClipHeader` + `KillcamChunkMsg` | via host | TCP | on kill | 22 header; chunk = 4 + <= 32,000 |
@@ -1280,8 +1288,8 @@ Dead players are not tested in §8. There is no physical respawn point in v1 (T)
 
 | Event | Detection | Action |
 |---|---|---|
-| Client silent | Host receives no `DevicePoseMsg` from it for 3.0 s | Player -> DISCONNECTED: not hittable, slot, team and score kept |
-| Client returns | Reconnects with the same `playerGuid` within 30 s | Restored to RESPAWNING with its score; must pass a pose sanity check (position within 20 m of origin) or re-sync |
+| Client silent | In COUNTDOWN, STANDOFF and LIVE: the host receives no `DevicePoseMsg` from it for 3.0 s. In LOBBY and SYNC, where a phone has no shared frame to send poses in: no message of any kind for 15 s (T; clock pings come every 5 s). In every phase: its TCP connection closes. Only the last is built | Player -> DISCONNECTED: not hittable, slot, team and score kept |
+| Client returns | Reconnects with the same `playerGuid` within 30 s | Restored with its score, to RESPAWNING from COUNTDOWN on and to ALIVE before it; must pass a pose sanity check (position within 20 m of origin) or re-sync |
 | Client gone | DISCONNECTED for > 30 s | Slot freed; team continues short-handed |
 | Host silent | Client receives no host message for 3.0 s | "Reconnecting" overlay; 3 attempts 2.0 s apart |
 | Host lost | All 3 attempts fail (about 9 s after the last message) | `MatchEnd(reason = HostLost)`; show the last known scoreboard; return to MENU. No host migration in v1. |
@@ -1384,7 +1392,36 @@ public struct DevicePoseMsg: Sendable {
     public var qx: Int16, qy: Int16, qz: Int16, qw: Int16   // rotation, each component * 32767
     public var tracking: TrackingQuality
     public var weapon: WeaponKind
-    public var flags: UInt8                // bit 0: aiming (gun COCKED or bow DRAWN)
+    public var flags: UInt8                // bit 0: aiming (gun COCKED or bow DRAWN); bits 1-3: alignment epoch (§1B.9)
+}
+
+// Host -> each client, 4 + 28 per player: a UInt8 count, 3 zero bytes, then the poses. Each
+// pose carries its own time, so the header has none.
+public struct PoseBatchMsg: Sendable { public var poses: [DevicePoseMsg] }
+
+// Host -> all on each life-state change, 12 bytes: 1+1+1+1+4+4.
+public struct LifeStateMsg: Sendable {
+    public var playerId: UInt8
+    public var state: LifeState
+    public var hp: UInt8                   // 0...100
+    public var killerId: UInt8             // 255 unless state is deadKillcam
+    public var serverTimeMs: UInt32        // when the state began
+    public var durationMs: UInt32          // how long it lasts by its timer (§10.3); 0 = no timer
+}
+
+// Host -> all on each change and every 1 s, 25 bytes: 1+4+4+4+4+2+2+1+1+1+1.
+public enum MatchEndReason: UInt8, Sendable { case none = 0, killTarget, timeLimit, teamEmpty, hostLost }   // hostLost is set by a client for itself, never sent
+public struct MatchStateMsg: Sendable {
+    public var phase: MatchPhase
+    public var matchId: UInt32
+    public var serverTimeMs: UInt32
+    public var phaseStartMs: UInt32        // in LIVE opened by a standoff: the first shot's time
+    public var phaseDurationMs: UInt32     // 0 = no timer
+    public var scoreRed: UInt16, scoreBlue: UInt16
+    public var killTarget: UInt8
+    public var winner: Team                // none until END, and for a draw
+    public var endReason: MatchEndReason
+    public var flags: UInt8                // bit 0: useCount (§10.2)
 }
 
 // Weapons -> Net, shooter -> host, 46 bytes: 2+1+1+4+12+12+4+1+4+4+1.
@@ -1499,10 +1536,16 @@ public protocol LeaderboardService: Sendable {
     func mine(boardId: String, playerGuid: UUID) async throws -> LeaderboardEntry?
 }
 
-// Core/Net/Transport.swift. Core talks to the network only through this.
+// Core/Net/Transport.swift. Core talks to the network only through this. Changed 2026-12-23:
+// it addresses connections, not players, because a phone needs an address before it has a
+// player id (hello, rejects, the 11th phone). `MatchHost` maps peers to slots. Typed messages
+// go through `MessageLink`, which picks UDP, TCP or both from the message type.
+public typealias PeerId = UInt8            // on a client the only peer is the host, 255
 public protocol Transport: AnyObject {
-    func send(_ payload: [UInt8], to playerId: UInt8?, reliable: Bool)   // nil = every connected player
-    var onReceive: ((_ from: UInt8, _ payload: [UInt8]) -> Void)? { get set }
+    func send(_ frame: [UInt8], to peer: PeerId?, reliable: Bool)        // nil = every open connection
+    func disconnect(_ peer: PeerId)                                      // after what was already sent reliably
+    var onReceive: ((_ from: PeerId, _ frame: [UInt8], _ reliable: Bool) -> Void)? { get set }
+    var onPeerClosed: ((_ peer: PeerId) -> Void)? { get set }
 }
 ```
 
@@ -1667,7 +1710,7 @@ Phases 3 and 4; M4 = Phase 5; M5 = Phase 6; M6 = Phase 7.
 
 Work order inside every phase: `Core` code and tests on Windows first, device build last.
 
-### Progress and order, as of 2026-11-16
+### Progress and order, as of 2026-12-23
 
 The build order left the table above in two places, by the user's decision: the GUI was
 built before the remaining Phase 0 steps, and a first live version of Phase 1 step 1f (hand
@@ -1681,9 +1724,11 @@ and player detection) was built before the recorder.
 | Hand and player detection, first version | Built on Apple Vision; compiles in CI; not run on a device. `KalmanCv1D`/`KalmanCv2D`, `GunGesture`, `GunTrigger`, `Magazine` and the §1B.7 step 1 anchor rule are in `Core` with tests. Aim is filtered in viewport space, not yet the room space of §1B.2. |
 | Combat effects (`docs/GUI.md` §5.1) | Built 2026-11-26 in screen space: muzzle flash and smoke at the fingertip, impact puff, recoil, hit-taken pulse and low-health vignette, haptics, `Health` with the §1A.3 resistance in `Core`; a HIT ME debug button stands in for incoming fire. Not run on a device |
 | `ShotResolver`, `HitMath`, Practice Range round | Built 2026-11-26: §1B.3 resolver with the six Phase 1 test cases, the §13.1 round (rings, 0.8 s respawn, 60 s, pause, first-shot start) in `Core` with tests; targets as RealityKit discs, results screen, best score. Not run on a device |
-| Room-space aim filter (§1B.2, step 1d) | Built 2026-12-23 in `Core` only: `RoomAimFilter`, `AimSample`, `PortraitCamera` (viewport to camera ray and back), the §7.3 lookback on room-space samples with the sample's own camera pose, tests. Not wired into the app yet; the portrait camera mapping is (U) until checked on the device (`docs/DEVICE_TEST.md` §8) |
+| Room-space aim filter (§1B.2, step 1d) | Built 2026-12-23: `RoomAimFilter`, `AimSample`, `PortraitCamera` (viewport to camera ray and back), the §7.3 lookback on room-space samples with the sample's own camera pose, tests. In the app behind `Tuning.aimRoomSpace`, default off; the portrait camera mapping is (U) until checked on the device (`docs/DEVICE_TEST.md` §8) |
 | 0e recorder | Built 2026-11-26 (row "Recorder as built" of §1B.6), with `odreplay` on the laptop; not run on a device |
 | QR join, without networking | Built 2026-11-26: `JoinCode` in `Core` with tests; host lobby shows its QR (CoreImage); `join` screen scans with Vision at 5 Hz; `tools/join_qr.py` makes a test code on the laptop. Not run on a device |
+| Feel pass 1 and sound pass (`docs/FEEL.md`) | Built 2026-12-23: 60 Hz hand tracking while the gun is up, cylinder HUD, streaks, stamp, hints; 36 synthesised sounds with variants, 5 ms audio buffer. Not run on a device; nobody has listened to the sounds in play |
+| Networking core (part of Phase 3a) | Built 2026-12-23 in `Core/Net` and `Core/Match`, 221 tests in `Core` in all: codec, `Transport`, `MessageLink`, `LoopbackTransport`, `ServerClock`, `MatchHost` (handshake, roster, shot validity, damage, reconnect). Not connected to the app. **Left in 3a:** `BotPlayer`, `PoseHistory` and pose prediction, `LifeStateMachine`, `MatchStateMachine`, sending `PoseBatchMsg`, the host's recomputation of the hit ray (§8), `ShotFxMsg`, `SyncPoseMsg`, the "client silent" rule (§10.4), and the two "to build with the client" rows of §1B.9. `KillcamChunkMsg` waits for Phase 5 |
 | 0f, 0g | Not started |
 
 Order from here (each step only after the one before it):
@@ -1776,7 +1821,7 @@ resistance and hit-taken effects of §1A.3, §1A.5 and §1A.6.
 
 - Every transition in §10.2, §10.3 and §10.4 has a `Core` test with simulated players on `LoopbackTransport` at 50 ms delay, 5 % loss and 5 % reordering.
 - Codec: every message of §12 and §1B.9 round-trips, and its encoded size equals the byte count stated there.
-- Bad input: 10,000 random buffers and 1,000 truncated valid messages decode with 0 crashes; each is dropped and counted.
+- Bad input: 10,000 random buffers and 1,000 truncated valid messages decode with 0 crashes; each truncated one is dropped and counted, and each random one is either dropped and counted or, if it happens to be a valid message, re-encodes to the same bytes.
 - Handshake tests: version mismatch, wrong match id, full match (11th player) and join during LIVE are each refused with the right `JoinRejectReason`; a known `playerGuid` reconnects during LIVE.
 - Shot validity tests (§1B.9): a shot timestamped before the shooter's death counts; one after does not; a shot 500 ms old is refused; a repeated `shotId` is applied once; two players can kill each other.
 - A `Core` match with 10 loopback players (5 v 5) runs to the kill target with every phone's roster identical at the end.

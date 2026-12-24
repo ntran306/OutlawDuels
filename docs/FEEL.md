@@ -42,10 +42,10 @@ for that frame, drawing or audio. The debug line on the match screen shows it as
 |---|---|---|---|
 | 1 | 60 Hz hand tracking while the gun is up | Vision runs on every camera frame while the gun is COCKED or FIRED, every 2nd frame otherwise; back to 30 Hz at `thermalState` `.serious` or worse. `Tuning` `handFullRateWhenArmed`. The trigger still needs 2 pulled frames; losing the gun shape still takes its 30 Hz time (~167 ms) so a brief tracking wobble does not drop the gun | Built |
 | 2 | Fast pull | In COCKED, one frame fires when `trigger <= GUN_TRIGGER_PULL` and it fell by >= `gunFastPullDrop` since the previous frame (<= 100 ms earlier). **Off (9) by default**: it saves about 17 ms at 60 Hz, but a single bad tracking frame becomes a false shot. Turn on (0.20 (T)) only if `odreplay --tuning` gives <= 1 shot on the "hold cocked" recording | Built, off |
-| 3 | Low-latency audio | `AVAudioSession.setPreferredIOBufferDuration(0.005)` | Sound pass |
+| 3 | Low-latency audio | `AVAudioSession.setPreferredIOBufferDuration(0.005)`; the `audio_latency` log line shows what the phone granted | Built |
 | 4 | Body detection off when nobody else plays | It shared the phone's vision hardware with hand tracking. `Tuning` `bodyPoseInPractice` false; set true to test player markers in the Practice Range | Built |
 | 5 | Feedback before confirmation | Flash, sound and haptic fire on the local shot; in multiplayer the hit marker shows on the shooter's own decision (`PLAN.md` §8), not after the host's reply. Damage and score wait for the host | Phase 3 |
-| 6 | Shots and hits on both paths | `ShotMsg` and `HitMsg` go over UDP **and** TCP; the receiver applies the first copy and drops the second by `shotId`, so one delayed TCP segment no longer delays a hit | Networking core |
+| 6 | Shots and hits on both paths | `ShotMsg` and `HitMsg` go over UDP **and** TCP; the receiver applies the first copy and drops the second by (`shooterId`, `shotId`), so one delayed TCP segment no longer delays a hit | Built in `Core`, not connected to the app |
 | 7 | Being shot | The victim's effects start on the `HitMsg`; the host forwards a hit before updating its roster. Target p95 <= 120 ms from the shooter's thumb drop (`PLAN.md` Phase 3b asks <= 200 ms) | Phase 3 |
 
 ### 2.3 Acceptance
@@ -75,11 +75,13 @@ Downloads need the user's go-ahead per file; the plan lists candidates, the user
 
 ### 3.2 Sound set (changes to `docs/GUI.md` §8)
 
+Built 2026-12-23. `docs/GUI.md` §8 has the final lengths and gains.
+
 | Sound | Variants | Recipe change | Plays |
 |---|---|---|---|
 | `shot` | 4 | Three layers: transient crack (2 ms noise, 2–8 kHz), body (sine sweep 180 -> 60 Hz plus noise 200–900 Hz), tail (noise low-passed 1.2 kHz, decay 220 ms, -14 dB) as a cheap room reflection | Every shot, pitch +/- 3 % |
 | `cylinder` | 3 | New: a revolver cylinder ratchet, two 1 ms clicks 18 ms apart, 3–7 kHz | 40 ms after every shot, -10 dB |
-| `cock` | 3 | Heavier hammer: click plus a 60 Hz thump | Gun goes COCKED |
+| `cock` | 3 | Heavier hammer: click plus a 60 Hz thump | Gun goes COCKED while weapons are live; not within 0.5 s of a reload, whose sound ends with the same hammer |
 | `dry` | 2 | Hollow click, no body | Empty |
 | `reload` | 2 | New: six quick ratchet clicks over 240 ms, then `cock` | Magazine refilled |
 | `hit_wood` | 3 | New: knock 320 Hz plus noise 1–3 kHz | Practice target hit |
@@ -97,7 +99,7 @@ always leads. Hit sounds play 60 ms after the shot (travel feel at 5 m).
 
 | Item | Rule | Build |
 |---|---|---|
-| Revolver cylinder HUD | The six pips become a 34 pt cylinder: six chambers on a 22 pt circle, `sun` when loaded, rings when spent, turning 60° per shot (spring 180 ms, damping 0.7), so a loaded chamber is always next at the top. Reload spins it on to the next full turn in 240 ms. The `cylinder` click comes with the sound pass | Built |
+| Revolver cylinder HUD | The six pips become a 34 pt cylinder: six chambers on a 22 pt circle, `sun` when loaded, rings when spent, turning 60° per shot (spring 180 ms, damping 0.7), so a loaded chamber is always next at the top. Reload spins it on to the next full turn in 240 ms. The `cylinder` click follows every shot by 40 ms | Built |
 | Streak | Consecutive range hits without a miss. From 2: "x2", "x3"... in Alfa Slab 20 pt beside the score, popping 1.3 -> 1.0 in 120 ms; a miss resets it with no sound. Best streak on the results screen | Built |
 | Bullseye stamp | On a bull: "BULLSEYE" stamped in Alfa Slab 30 pt, `sun` on a 2 pt `night` outline, rotated -8°, scale 1.6 -> 1.0 in 90 ms (stamp), held 350 ms, fades 200 ms. At most one on screen | Built |
 | Target hit reaction | The disc flashes `cream` for 50 ms, kicks back 0.08 m along its normal and tips 25° before shrinking (replaces the plain shrink) | Next pass |
@@ -129,4 +131,5 @@ count setting is remembered (already).
 | Networking core (Phase 3a foundation) incl. §2.2 #6 | `Core/Sources/Core/Net/`, `Core/Sources/Core/Match/` | Own session |
 | Room-space aim filter (`PLAN.md` §1B.2) in `Core` | `Core/Sources/Core/Gun/AimFilter.swift` and its tests | Own session |
 
-Each track keeps to its files; they meet in `main` through merges the user approves.
+Each track keeps to its files; they meet in `main` through merges the user approves. All four
+were merged into `main` on 2026-12-23.

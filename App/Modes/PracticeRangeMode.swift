@@ -137,7 +137,12 @@ final class PracticeRangeMode: ObservableObject {
             lastHitPoints = outcome.points
             lastHitWasBull = outcome.ring == .bull
             hitCount += 1
-            audio.play(lastHitWasBull ? .bull : .hit)
+            if lastHitWasBull {
+                audio.play(.bull)
+            } else {
+                // One semitone higher per consecutive hit (docs/FEEL.md §3.2).
+                audio.play(.hitWood, semitones: max(0, round.streak - 1))
+            }
         } else if outcome.result.kind == .none {
             audio.play(.ricochet)
         }

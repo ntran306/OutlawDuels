@@ -66,6 +66,11 @@ asks for one. Send the results back in a chat, or paste them under "Results" at 
 - [ ] Holding the gun cocked for 30 s: unintended shots ______ (target 0–1).
 - [ ] Six shots empty the magazine; a dry click after. Taking the hand out of view for
       ~0.3 s reloads.
+- [ ] Sounds, volume up: a hammer click when the gun first forms and after each shot when
+      the thumb comes back up; a cylinder tick just after each shot; ratchet clicks and a
+      hammer on reload. Do shots sound different from each other? ______ Anything too loud,
+      too quiet or annoying after 5 min? ______
+- [ ] Log line `audio_latency`: `ioBufferMs` ______ (target <= 6), `outputLatencyMs` ______
 - [ ] Fire as fast as you can for 10 s: fps stays >= 55? ______
 - [ ] Feel pass 1 (`docs/FEEL.md` §2.3): the ammo shows as a turning revolver cylinder.
       Over 50 shots, the `shot` log lines' `latMs` p95 ______ ms (target <= 60). With the gun
@@ -76,11 +81,12 @@ asks for one. Send the results back in a chat, or paste them under "Results" at 
 ## 5. Practice Range round
 
 - [ ] Three targets (3, 5, 8 m) appear in the room on posts, roughly at chest height.
-- [ ] Aim with the fingertip over a target and fire: hit marker and points, `hit` or
-      `bull` sound. A shot at empty air plays `ricochet`.
+- [ ] Aim with the fingertip over a target and fire: hit marker and points, a wooden
+      knock or the bullseye bell. A shot at empty air plays a ricochet. Consecutive hits
+      knock at a rising pitch, up to the 7th; a miss starts it over.
 - [ ] Does the hit land where the fingertip covered the target? Out of 10 shots at the
       5 m target, hits ______. (The shot ray still uses the current camera pose, not the
-      lookback pose; see section 7.)
+      lookback pose; section 8 tests the other way.)
 - [ ] Round ends at 60 s; results show score, shots, hits, accuracy; best score is kept
       after relaunch.
 

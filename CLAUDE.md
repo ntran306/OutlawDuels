@@ -8,7 +8,7 @@ conflict. §17 is the phase order: Phase 0 toolchain and recorder, Phase 1 finge
 multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, leaderboards.
 §19 lists what the user must install, pay for and test.
 
-## State as of 2026-11-14
+## State as of 2026-12-23
 
 - Phase 0 (`PLAN.md` §17) is under way, in the step order 0a–0g. Steps 0a and 0b are done
   and verified: `Core/` has `Vec3` with 5 tests, passing on the laptop, on Linux and under
@@ -51,8 +51,17 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   while the gun is up, `latMs` logged per shot, revolver cylinder HUD, streaks, bullseye
   stamp, live hints (`HintEngine` in `Core`). Fast-pull firing exists but is off until
   recordings show no false shots. Body detection is off in the Practice Range
-  (`bodyPoseInPractice`). Sound pass, networking core and room-space aim were proposed as
-  parallel sessions; file ownership is in `docs/FEEL.md` §7.
+  (`bodyPoseInPractice`).
+- Merged into `main` 2026-12-23: the sound pass, the networking core and the room-space aim.
+  Sounds: 36 files with variants from `tools/make_audio.py`, 5 ms audio buffer, all connected
+  except `hit` and `sting_down` (Phase 3) and the ambience (GUI pass 2); not heard in play (U). Real recordings are only
+  shortlisted in `App/Resources/Audio/LICENSES.md`; each download needs the user's yes.
+- Networking core (`Core/Net`, `Core/Match/MatchHost.swift`): codec, `Transport` over
+  connection ids, loopback, clock, handshake, shot validity, damage, reconnect. Not connected
+  to the app: phones cannot play each other yet. What is left of Phase 3a is in `PLAN.md` §17
+  "Progress and order"; next there are the state machines and the bot.
+- CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
+  scarce (jobs were cancelled after 15 min of waiting).
 - Recorder, step 0e (2026-11-26, not run on a device (U)): debug controls on the match
   screen record the seven `PLAN.md` §19.5 recordings to `Documents/telemetry/` and send them
   to the dev server; `swift run --package-path Core odreplay build/device` replays them
@@ -62,9 +71,9 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   from `tools/join_qr.py`. The user asked for a laptop server on the same Wi-Fi for
   reliability: planned as an optional dedicated host (`PLAN.md` §10.5, §15 row 10), which
   means host logic must live in `Core` (`MatchHost`) behind `Transport`, never in `App/`.
-- Room-space aim filter (2026-12-23, branch `room-aim-filter`, `PLAN.md` §1B.2 "As built",
-  `RoomAimFilter`, `AimSample`, `PortraitCamera` with tests; wired into the app behind
-  `Tuning.aimRoomSpace`, default off, on branch `room-aim-wiring`. `docs/DEVICE_TEST.md` is the checklist for the first device run of everything
+- Room-space aim filter (2026-12-23, `PLAN.md` §1B.2 "As built"): `RoomAimFilter`,
+  `AimSample`, `PortraitCamera` with tests; in the app behind `Tuning.aimRoomSpace`, default
+  off. `docs/DEVICE_TEST.md` is the checklist for the first device run of everything
   stacked so far.
 - Laptop tools installed and checked 2026-11-14: Swift 6.4.2 (a throwaway package built and
   passed a Swift Testing test; edit-build-test took 7 s), GitHub CLI 2.104.0 signed in with

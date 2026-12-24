@@ -60,6 +60,9 @@ final class FingerGunModel: ObservableObject {
     private var roomAim: RoomAimFilter
     private var lastHandTime: Double?
     private var lastSightingTime = 0.0
+    private var lastReloadTime = -Double.infinity
+    /// The reload sound ends with the hammer; a cock within its 0.5 s would double it.
+    private static let reloadSoundSec = 0.5
     private var rateWindowStart = 0.0
     private var rateCount = 0
 
@@ -171,12 +174,16 @@ final class FingerGunModel: ObservableObject {
             let ray = appliedTuning.aimRoomSpace ? roomAim.shotRay(nowSec: time) : nil
             fire(at: aimed, muzzle: filtered ?? aimed, ray: ray, snapshot: snapshot)
         }
+        if weaponsLive, snapshot.events.contains(.cock), time - lastReloadTime >= Self.reloadSoundSec {
+            audio.play(.cock)
+        }
         if snapshot.handAbsent {
             filter.reset()
             roomAim.reset()
             if magazine.reload() {
                 rounds = magazine.rounds
-                audio.play(.cock)
+                lastReloadTime = time
+                audio.play(.reload)
                 Log.event("reload")
             }
         }
