@@ -105,16 +105,16 @@ Layout values assume 390 x 844 pt (iPhone 12); positions are fractions so other 
 | Screen | Background | `SunPose` | Content, top to bottom | Build |
 |---|---|---|---|---|
 | `launch` | Sky + skyline | (0.50, 0.38, 200) | Sun with finger gun; wordmark OUTLAW / DUELS two lines centred at y 0.60, `cream` with a hard offset shadow (`night` 35 %, radius 0, y 2 pt) because the sky there gives only about 3.3:1; caption "DRAW AT HIGH NOON" at y 0.74 in `night` | Now |
-| `menu` | Sky + skyline | (0.50, 0.14, 96) | Title "OUTLAW DUELS" one line at y 0.24; buttons from y 0.36: Practice Range (primary), Host a Duel, Join a Duel (both secondary, disabled at 40 % opacity until Phase 3), Settings (tertiary); caption version "v0.1 (build n)" at bottom margin 24 above the skyline text-safe area | Now |
+| `menu` | Sky + skyline | (0.50, 0.14, 96) | Title "OUTLAW DUELS" one line at y 0.24; buttons from y 0.36: Practice Range (primary), Duel the Bot (secondary, 2026-12-24), Host a Duel, Join a Duel (both secondary, disabled at 40 % opacity until Phase 3), Settings (tertiary); caption version "v0.1 (build n)" at bottom margin 24 above the skyline text-safe area | Now |
 | `settings` | Sky, no skyline | (0.86, 0.08, 56) | Back (tertiary, top left); title "SETTINGS"; rows 56 pt high on `night` 50 % rounded 16: Effects volume slider, Ambience volume slider, Haptics toggle, Shapes on markers toggle, Reduce motion (follows the system; read-only note), Dev server field (existing), Tuning revision | Now |
-| `practiceBriefing` | Sky + skyline | (0.18, 0.12, 72) | Back; title "PRACTICE RANGE"; three numbered steps in `body` (1 Point your finger gun at a target, thumb up. 2 Drop your thumb to fire. 3 Take your hand out of view to reload.); best score caption; toggle row "3-2-1 count" (default on, `UserDefaults` key `practiceCount`); Start (primary) at bottom margin 48 | Now |
+| `practiceBriefing` | Sky + skyline | (0.18, 0.12, 72) | Back; title "PRACTICE RANGE"; three numbered steps in `body` (1 Point your finger gun at a target, thumb up. 2 Drop your thumb to fire. 3 Take your hand out of view to reload.); best score caption; toggle row "3-2-1 count" (default on, `UserDefaults` key `practiceCount`); Start (primary) at bottom margin 48. For `GameKind.botDuel`: title "DUEL THE BOT"; steps 1 Aim for the head. The bot stands 3 m in front of you. 2 When its arm comes up, step aside: it fires where you were. 3 First to 5 wins. It gets better when you win.; caption "BOT LEVEL n" | Now |
 | `countdown` | Camera | none | Shown only when a count was voted (§7.1). Digit "3", "2", "1" then "DRAW" centred, `countdown` style ("DRAW" at 96 pt), `cream` with 2 pt `night` outline | Now |
 | `match` | Camera | none | HUD of §5. While the match is in STANDOFF (§7.1): caption "FIRE WHEN READY" in `caption` style, white with the HUD shadow, centred at y 0.16; it fades out in 150 ms at the first shot | Now, fake values |
-| `results` | Camera under `night` 70 % scrim | none | Caption "ROUND OVER" (or "YOU WIN" / "YOU LOSE" in duels); score in Alfa Slab 72; three stat rows (shots, hits, accuracy %); Again (primary), Menu (secondary) | Now |
+| `results` | Camera under `night` 70 % scrim | none | Caption "ROUND OVER" (or "YOU WIN" / "YOU LOSE" in duels); score in Alfa Slab 72; three stat rows (shots, hits, accuracy %); Again (primary), Menu (secondary). Bot duel: "YOU WIN" (`sun`) / "YOU LOSE" / "DRAW", the score as "5 – 3", and a fourth row NEXT BOT LEVEL "n OF 10" | Now |
 | `lobby` | Sky + skyline | (0.82, 0.12, 72) | Back; title "LOBBY"; join QR 220 pt on `cream` rounded 16 (host only; 196 pt code plus 12 pt quiet zone, drawn with `.interpolation(.none)`), under it a `night` 50 % panel rounded 16 with "PLAYERS SCAN THIS" and the address in `caption`; with no Wi-Fi address the panel says "Join Wi-Fi or turn on Personal Hotspot" instead of a QR; a client instead sees "FOUND THE HOST" and the address and match number in the panel; roster rows: colour disc 20 pt (plus glyph if on), "PLAYER n", ready dot, count-vote mark ("3-2-1" in `caption` when that player votes for a count); toggle row "Vote for 3-2-1 count" (each player, default off); Start (primary, host only) | Phase 3 |
 | `join` | Camera | none | Back (tertiary, `cream`, HUD shadow, top left); caption "SCAN THE HOST'S CODE" at y 0.22, white with the HUD shadow; 240 pt bracket frame (four corners 36 pt long, `cream` 3 pt) centred; under it one `caption` line for a code that is not ours ("NOT AN OUTLAW DUELS CODE" or "MADE BY A NEWER VERSION — UPDATE THE APP"), shown 2.0 s (T). A found code plays `ui_confirm` and goes to `lobby` | Now (2026-11-26) |
 | `sync` | Camera | none | Caption "SCAN THE HOST'S SCREEN"; 240 pt square bracket frame `cream` 3 pt; progress ring `sun` | Phase 3 |
-| `dead` | Camera under `night` 55 % scrim | none | Title "DOWN"; caption "BACK IN n" counting `RESPAWN_WAIT_S`; killer's colour disc 28 pt | Phase 3 |
+| `dead` | Camera under `night` 55 % scrim | none | Title "DOWN"; caption "BACK IN n" counting `RESPAWN_WAIT_S`; killer's colour disc 28 pt | Now, bot duel (2026-12-24) |
 | `pause` | Camera under `night` 70 % scrim | none | Resume (primary), Settings (secondary), Leave (tertiary, `danger` text) | Now |
 | `terms` | Sky, no skyline | (0.86, 0.08, 56) | Title "BEFORE YOU PLAY"; the text of `App/Resources/Terms/terms_v1.txt` in `body` style, `cream`, in a scroll view on a `night` 50 % panel rounded 16, from y 0.20 to 96 pt above the bottom safe edge, inner padding 16, section headings in `caption` style; "I AGREE" (primary) at bottom margin 24, at 40 % opacity and not tappable until the text has been scrolled to its end. Opened from Settings: the same screen with Back (tertiary, top left) and no Agree button. `PLAN.md` §1B.10 | Pass 2 |
 | `cameraDenied` | Sky + skyline | (0.50, 0.14, 96) | Title "CAMERA NEEDED"; `body` line "Outlaw Duels sees the room and your hand through the camera. Allow it in Settings to play."; Open Settings (primary, opens `UIApplication.openSettingsURLString`); Back (tertiary). Shown in place of the dusk when `AVCaptureDevice.authorizationStatus(for: .video)` is `.denied` or `.restricted` (`PLAN.md` §1B.9) | Pass 2 |
@@ -156,6 +156,17 @@ HUD micro-animations (each one view, opacity/scale/offset only):
 | Round HUD | Top centre, 64 pt below the top safe edge (it overlapped the HP number at 18), `hudNumber`, white with the HUD shadow: "42 S   SCORE 120"; the time turns `sun` in the last 10 s. Before the clock starts it shows the full round length |
 | Hit feedback | The §5.1 hit marker at the shot, and "+10" / "+5" / "+2" in Alfa Slab (26 pt, 32 pt and `sun` on a bull, `cream` otherwise, 1.5 pt `night` outline) 30 pt above it, rising 24 pt and fading over 600 ms; Reduce Motion: no rise |
 | Results | As §4 `results`: "ROUND OVER", the score in Alfa Slab 72 counting up over 600 ms, "NEW BEST" in `sun` or "BEST n", rows SHOTS / HITS / ACCURACY, Again and Menu; `sting_results` plays |
+
+### 5.3 Bot duel (added 2026-12-24)
+
+| Item | Drawing |
+|---|---|
+| Bot | RealityKit, unlit primitives: head = a sphere of `HIT_SPHERE_R` exactly where the hit test has it, two eyes, `ember` bandana, `night` hat with a `sun` band, `plum` poncho, `night` legs, 1.4 m from floor to phone height |
+| Its arm | Down 200 ms, up 120 ms ease-out; a `sun` spark glows at its fingertip while it is up, and the hammer click plays 4 semitones lower at 80 % volume |
+| Its shot | `sun` streak 1 m long from the fingertip to where the shot ended, at least 90 ms; the shot sound at 55 %; a ricochet if it missed |
+| It is hit | Head `cream` for 70 ms, the §5.1 hit marker, `hit` sound; no points float |
+| It is beaten | Falls on its back in 350 ms; "BOT DOWN" stamp (the bullseye stamp of `docs/FEEL.md` §4) and `bull`; gone after `botKillcamS`; back at 60 % -> 100 % size in 180 ms, blinking at 5 Hz while protected |
+| HUD | Top centre: "YOU 2 – 1 BOT", the clock "2:41" (`sun` from 30 s), the bot's health bar 120 x 5 pt in its colour; "◀ BOT" or "BOT ▶" at the screen edge while it is more than 16 degrees off centre (T); "LOST THE ROOM — MOVE THE PHONE SLOWLY" while the player is UNTRACKED |
 
 ### 5.1 Combat effects (added 2026-11-26)
 
@@ -242,10 +253,12 @@ State lives in `Core/Sources/Core/UI/AppFlow.swift` (pure Swift, tested on Windo
 
 ```swift
 public enum Screen: UInt8, Sendable { case launch, menu, settings, practiceBriefing, countdown, match, results, pause, lobby, sync, dead }
-public enum FlowEvent: Sendable { case launchFinished, setUseCount(Bool), tapPractice, tapHost, tapJoin, tapSettings, tapBack, tapStart, cameraReady, countdownFinished, roundEnded, tapAgain, tapMenu, tapPause, tapResume, tapLeave, allSynced, died, respawned, hostLost }
+public enum FlowEvent: Sendable { case launchFinished, setUseCount(Bool), tapPractice, tapBotDuel, tapHost, tapJoin, tapSettings, tapBack, tapStart, cameraReady, countdownFinished, roundEnded, tapAgain, tapMenu, tapPause, tapResume, tapLeave, allSynced, died, respawned, hostLost }
 public enum TransitionKind: UInt8, Sendable { case none, sunSlide, sunSlideBack, dusk, dawn, scrimIn, scrimOut, cut }
 public struct FlowStep: Sendable { public var to: Screen; public var kind: TransitionKind }
+public enum GameKind: UInt8, Sendable { case practiceRange, botDuel }
 public struct AppFlow: Sendable {
+    public private(set) var game: GameKind            // set by tapPractice / tapBotDuel; kept through Again
     public private(set) var screen: Screen            // starts .launch
     public private(set) var settingsReturn: Screen    // .menu or .pause
     public private(set) var useCount: Bool            // result of the vote (§7.1); set by .setUseCount
@@ -265,6 +278,7 @@ public func sunPose(for s: Screen) -> SunPose?        // nil on camera screens
 | practiceBriefing | `tapStart`, camera refused | cameraDenied | sunSlide | `ui_tap` |
 | cameraDenied | `tapBack` | practiceBriefing | sunSlideBack | `ui_back` |
 | menu | `tapPractice` | practiceBriefing | sunSlide | `ui_tap`, `ui_whoosh` |
+| menu | `tapBotDuel` | practiceBriefing, `game` = botDuel | sunSlide | same |
 | menu | `tapSettings` | settings | sunSlide | same |
 | menu | `tapHost` | lobby | sunSlide | same |
 | menu | `tapJoin` (starts the camera) then `cameraReady` | join | dusk | `ui_tap` |
@@ -284,8 +298,9 @@ public func sunPose(for s: Screen) -> SunPose?        // nil on camera screens
 | pause | `tapSettings` | settings | scrimOut then sunSlide over a dawn-less sky at 100 % | `ui_tap` |
 | pause | `tapLeave` | menu | dawn | `ui_back` |
 | match | `roundEnded` | results | scrimIn | `sting_results` |
-| match | `died` (Phase 3) | dead | scrimIn | `sting_down` |
+| match | `died` | dead | scrimIn | `sting_down` |
 | dead | `respawned` | match | scrimOut | `cock` |
+| dead | `roundEnded` | results | scrimIn | `sting_results` |
 | results | `tapAgain`, `useCount` true | countdown | scrimOut | `ui_confirm` |
 | results | `tapAgain`, `useCount` false | match (STANDOFF) | scrimOut | `ui_confirm` |
 | results | `tapMenu` | menu | dawn | `ui_back` |

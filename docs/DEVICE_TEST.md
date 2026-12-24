@@ -90,6 +90,27 @@ asks for one. Send the results back in a chat, or paste them under "Results" at 
 - [ ] Round ends at 60 s; results show score, shots, hits, accuracy; best score is kept
       after relaunch.
 
+## 5b. Duel the bot (added 2026-12-24)
+
+Clear about 2 x 2 m of floor first: this one makes you step sideways.
+
+- [ ] Menu > DUEL THE BOT > Start, phone held upright at chest height, looking at 3 m of
+      free space. An outlaw stands there with its feet on the floor (not floating or sunk by
+      more than ~20 cm) and faces you.
+- [ ] Turn away: "◀ BOT" or "BOT ▶" points the short way back to it.
+- [ ] Its arm comes up with a click before every shot. Stepping aside (~50 cm) after the
+      click makes the shot miss: ______ of 10 dodged. Standing still: ______ of 10 missed.
+- [ ] Shots at its head that looked like hits: ______ of 10 counted. If hits on the moving
+      bot land behind it, note which way it was walking.
+- [ ] Health falls once per hit, both ways, with no flicker back up.
+- [ ] Being beaten shows "DOWN" and counts to the return, with full health and six rounds.
+- [ ] First to 5 ends it, or 3 minutes. Again starts a new one with the bot in front of you.
+- [ ] Pause, wait 20 s, resume: the clock and the bot carry on where they were. The same
+      after pressing Home mid-duel.
+- [ ] Play 5 duels. Bot level after each: ______. Was the last one close? ______ (the aim
+      is that you win a bit more than half of the points).
+- [ ] Debug readout: render ______ fps during the duel (target >= 55).
+
 ## 6. QR join (no networking yet)
 
 - [ ] Host: the lobby shows a QR code.

@@ -1791,7 +1791,7 @@ Phases 3 and 4; M4 = Phase 5; M5 = Phase 6; M6 = Phase 7.
 
 Work order inside every phase: `Core` code and tests on Windows first, device build last.
 
-### Progress and order, as of 2026-12-23
+### Progress and order, as of 2026-12-24
 
 The build order left the table above in two places, by the user's decision: the GUI was
 built before the remaining Phase 0 steps, and a first live version of Phase 1 step 1f (hand
@@ -1809,7 +1809,9 @@ and player detection) was built before the recorder.
 | 0e recorder | Built 2026-11-26 (row "Recorder as built" of §1B.6), with `odreplay` on the laptop; not run on a device |
 | QR join, without networking | Built 2026-11-26: `JoinCode` in `Core` with tests; host lobby shows its QR (CoreImage); `join` screen scans with Vision at 5 Hz; `tools/join_qr.py` makes a test code on the laptop. Not run on a device |
 | Feel pass 1 and sound pass (`docs/FEEL.md`) | Built 2026-12-23: 60 Hz hand tracking while the gun is up, cylinder HUD, streaks, stamp, hints; 36 synthesised sounds with variants, 5 ms audio buffer. Not run on a device; nobody has listened to the sounds in play |
-| Networking core (part of Phase 3a) | Built 2026-12-23 in `Core/Net` and `Core/Match`, 221 tests in `Core` in all: codec, `Transport`, `MessageLink`, `LoopbackTransport`, `ServerClock`, `MatchHost` (handshake, roster, shot validity, damage, reconnect). Not connected to the app. **Left in 3a:** `BotPlayer`, `PoseHistory` and pose prediction, `LifeStateMachine`, `MatchStateMachine`, sending `PoseBatchMsg`, the host's recomputation of the hit ray (§8), `ShotFxMsg`, `SyncPoseMsg`, the "client silent" rule (§10.4), and the two "to build with the client" rows of §1B.9. `KillcamChunkMsg` waits for Phase 5 |
+| Networking core (part of Phase 3a) | Built 2026-12-23 in `Core/Net` and `Core/Match`: codec, `Transport`, `MessageLink`, `LoopbackTransport`, `ServerClock`, `MatchHost` (handshake, roster, shot validity, damage, reconnect). In the app only through the bot duel, inside one phone |
+| Bot, match and life rules (rest of Phase 3a) | Built 2026-12-24, 286 tests in `Core` in all: `LifeStateMachine`, `MatchStateMachine`, `PoseHistory`, `MatchClient` (§10.6), `ShotFxMsg`, `PoseBatchMsg` at 20 Hz, the host's check of the hit ray, the "client silent" rule, `BotPlayer` and `BotDirector` (§1B.4). A test plays ten bots to a finished team deathmatch over a lossy network. **Moved to 3b**, where the second phone needs them: `SyncPoseMsg`, `LobbyVoteMsg`, the client's reconnect attempts, §8 conditions 2–3, the 20 m pose sanity check. `KillcamChunkMsg` waits for Phase 5 |
+| Bot duel in the app | Built 2026-12-24: menu "DUEL THE BOT", `BotDuelMode`, `DuelScene`, HUD, dead and result screens (`docs/GUI.md` §5.3). A shot counts where the bot was when it was aimed (`GunSnapshot.shotAimSec`). Not run on a device (`docs/DEVICE_TEST.md` §5b) |
 | 0f, 0g | Not started |
 
 Order from here (each step only after the one before it):

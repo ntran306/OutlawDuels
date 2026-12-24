@@ -8,7 +8,7 @@ conflict. §17 is the phase order: Phase 0 toolchain and recorder, Phase 1 finge
 multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, leaderboards.
 §19 lists what the user must install, pay for and test.
 
-## State as of 2026-12-23
+## State as of 2026-12-24
 
 - Phase 0 (`PLAN.md` §17) is under way, in the step order 0a–0g. Steps 0a and 0b are done
   and verified: `Core/` has `Vec3` with 5 tests, passing on the laptop, on Linux and under
@@ -54,12 +54,15 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   (`bodyPoseInPractice`).
 - Merged into `main` 2026-12-23: the sound pass, the networking core and the room-space aim.
   Sounds: 36 files with variants from `tools/make_audio.py`, 5 ms audio buffer, all connected
-  except `hit` and `sting_down` (Phase 3) and the ambience (GUI pass 2); not heard in play (U). Real recordings are only
+  except the ambience (GUI pass 2); not heard in play (U). Real recordings are only
   shortlisted in `App/Resources/Audio/LICENSES.md`; each download needs the user's yes.
-- Networking core (`Core/Net`, `Core/Match/MatchHost.swift`): codec, `Transport` over
-  connection ids, loopback, clock, handshake, shot validity, damage, reconnect. Not connected
-  to the app: phones cannot play each other yet. What is left of Phase 3a is in `PLAN.md` §17
-  "Progress and order"; next there are the state machines and the bot.
+- Bot duel (2026-12-24, not run on a device (U)): "DUEL THE BOT" on the menu, first to 5 or
+  3 min. Phase 3a is complete in `Core` (`MatchHost`, `MatchClient`, `LifeStateMachine`,
+  `MatchStateMachine`, `PoseHistory`, `BotPlayer`, `BotDuel`), and the duel runs the real
+  host and client over `LoopbackNetwork` inside one phone. Two phones cannot play each other
+  yet: that needs `NetworkTransport` and room sync (3b, 3c; `PLAN.md` §17 "Progress and
+  order" lists what moved there). A director tunes the bot's skill to the player
+  (`UserDefaults` key `botSkill`); by design it never touches matches between people.
 - CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
   scarce (jobs were cancelled after 15 min of waiting).
 - Recorder, step 0e (2026-11-26, not run on a device (U)): debug controls on the match
