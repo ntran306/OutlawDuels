@@ -93,10 +93,10 @@ public struct MatchStateMachine: Sendable, Equatable {
         return Int64((max(0, seconds) * 1000).rounded())
     }
 
-    /// LOBBY -> SYNC when the host taps Start: at least one connected player per team. The
+    /// LOBBY or END -> SYNC when the host taps Start: at least one connected player per team. The
     /// vote is counted here; a tie means no count.
     public mutating func start(_ census: MatchCensus, atMs now: Int64) -> Bool {
-        guard phase == .lobby, census.bothTeamsConnected else { return false }
+        guard phase == .lobby || phase == .end, census.bothTeamsConnected else { return false }
         useCount = census.countVotes * 2 > census.red.connected + census.blue.connected
         enter(.sync, atMs: now)
         return true

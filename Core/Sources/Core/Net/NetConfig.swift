@@ -35,6 +35,14 @@ public struct NetConfig: Sendable, Equatable {
     /// ...or without any message (LOBBY, SYNC).
     public var lobbySilentSec: Double = 15
 
+    // §10.7 the client's side of a connection
+    /// Without a welcome this long after `join`, the host is unreachable.
+    public var joinTimeoutSec: Double = 5.0
+    public var joinRedialSec: Double = 1.0
+    public var hostSilentSec: Double = 3.0
+    public var reconnectAttempts: Int = 3
+    public var reconnectIntervalSec: Double = 2.0
+
     // §10.1 pose stream, both directions
     public var poseIntervalSec: Double = 0.050
     /// §1B.9 health flicker: how long a hit outranks a roster that says more health.

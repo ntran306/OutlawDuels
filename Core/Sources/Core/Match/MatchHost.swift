@@ -64,6 +64,7 @@ public final class MatchHost {
         /// Has sent a pose, so it has an accepted alignment (§10.2).
         var isSynced = false
         var wantsCount = false
+        var isBot = false
         var lastPoseSec: Double
         var lastHeardSec: Double
 
@@ -93,6 +94,8 @@ public final class MatchHost {
 
     private let time: any TimeSource
     private let tuningRevision: UInt32
+    /// There is no marker; every phone's own frame is the shared one (§10.7).
+    private let freeFrame: Bool
     private let poseConfig: PoseHistoryConfig
     private var flow: MatchStateMachine
     /// Index = player id = colour index (§1B.8).
@@ -104,12 +107,14 @@ public final class MatchHost {
 
     public init(
         matchId: UInt32, transport: any Transport, time: any TimeSource, config: NetConfig = NetConfig(),
-        rules: MatchRules = MatchRules(), poseConfig: PoseHistoryConfig = PoseHistoryConfig(), tuningRevision: UInt32 = 0
+        rules: MatchRules = MatchRules(), poseConfig: PoseHistoryConfig = PoseHistoryConfig(), tuningRevision: UInt32 = 0,
+        freeFrame: Bool = false
     ) {
         self.matchId = matchId
         self.time = time
         self.config = config
         self.tuningRevision = tuningRevision
+        self.freeFrame = freeFrame
         slots = Array(repeating: nil, count: min(max(config.maxPlayers, 1), RosterMsg.maxPlayers))
         dedupe = ReliableDedupe(depth: config.dedupeDepth)
         self.poseConfig = poseConfig
@@ -135,7 +140,8 @@ public final class MatchHost {
             let id = UInt8(index)
             return RosterEntry(
                 playerId: id, team: p.team, colorIndex: id, lifeState: p.state, hp: UInt8(clamping: p.health.hp),
-                kills: UInt8(clamping: p.kills), deaths: UInt8(clamping: p.deaths), weapon: p.weapon, name: p.name)
+                kills: UInt8(clamping: p.kills), deaths: UInt8(clamping: p.deaths), weapon: p.weapon, name: p.name,
+                wantsCount: p.wantsCount, isSynced: p.isSynced, isBot: p.isBot)
         })
     }
 
@@ -144,7 +150,8 @@ public final class MatchHost {
             phase: phase, matchId: matchId, serverTimeMs: wire(nowMs), phaseStartMs: wire(flow.phaseStartMs),
             phaseDurationMs: UInt32(clamping: flow.phaseDurationMs), scoreRed: UInt16(clamping: scoreRed),
             scoreBlue: UInt16(clamping: scoreBlue), killTarget: UInt8(clamping: flow.killTarget),
-            winner: flow.winner, endReason: flow.endReason, useCount: flow.useCount)
+            winner: flow.winner, endReason: flow.endReason, useCount: flow.useCount,
+            freeFrame: freeFrame)
     }
 
     public func lifeState(of playerId: UInt8) -> LifeState? { player(playerId)?.state }
@@ -152,11 +159,10 @@ public final class MatchHost {
     /// The newest pose a player sent, or nil.
     public func latestPose(of playerId: UInt8) -> DevicePoseMsg? { player(playerId)?.latestPose }
 
-    /// The host's owner taps Start: LOBBY to SYNC, or from the scoreboard straight on to the
-    /// next round. False when a team has no player.
+    /// The host's owner taps Start, in the lobby or, for another round, on the scoreboard.
+    /// Everyone keeps their alignment for another round. False when a team has no player.
     @discardableResult
     public func start() -> Bool {
-        if phase == .end { continueToLobby() }
         guard flow.start(census, atMs: nowMs) else { return false }
         phaseChanged()
         return true
@@ -169,10 +175,27 @@ public final class MatchHost {
         phaseChanged()
     }
 
+    /// The host's owner leaves: everyone is told and disconnected.
+    public func endMatch() {
+        for peer in peers {
+            link.send(.joinReject(JoinRejectMsg(reason: .hostLeft)), to: [peer])
+            link.disconnect(peer)
+        }
+        for index in slots.indices { slots[index] = nil }
+    }
+
     /// The lobby's vote for the 3-2-1 count (§10.2).
     public func setVote(wantsCount: Bool, for playerId: UInt8) {
-        guard player(playerId) != nil else { return }
+        guard let p = player(playerId), p.wantsCount != wantsCount else { return }
         slots[Int(playerId)]?.wantsCount = wantsCount
+        broadcastRoster()
+    }
+
+    /// For the players' screens: this one is not a person.
+    public func setBot(_ playerId: UInt8) {
+        guard player(playerId) != nil else { return }
+        slots[Int(playerId)]?.isBot = true
+        broadcastRoster()
     }
 
     /// Any phase at once; for tests and debugging.
@@ -214,6 +237,8 @@ public final class MatchHost {
         let phaseStartSec = Double(flow.phaseStartMs) / 1000
         switch phase {
         case .countdown, .standoff, .live:
+            // Someone who has come back and is still scanning has no pose to send yet.
+            guard p.isSynced else { return now - max(p.lastHeardSec, phaseStartSec) > config.lobbySilentSec }
             return p.team != .none && now - max(p.lastPoseSec, phaseStartSec) > config.poseSilentSec
         case .menu, .lobby, .sync, .end:
             return now - max(p.lastHeardSec, phaseStartSec) > config.lobbySilentSec
@@ -250,21 +275,30 @@ public final class MatchHost {
                 changeLife(UInt8(index), { $0.newRound(atMs: now) })
             }
         case .lobby:
-            for index in slots.indices where slots[index]?.team == Team.none { slots[index]?.team = smallerTeam() }
-        case .menu, .sync, .live, .end:
+            // The phones turn their cameras off, and with them their frames.
+            for index in slots.indices { forgetPoses(UInt8(index)) }
+            seatSpectators()
+        case .sync:
+            seatSpectators()
+        case .menu, .live, .end:
             break
         }
         broadcastRoster()
         broadcastMatchState()
     }
 
-    /// Everybody's newest pose to everybody, 20 times a second (§10.1).
+    private func seatSpectators() {
+        for index in slots.indices where slots[index]?.team == Team.none { slots[index]?.team = smallerTeam() }
+    }
+
+    /// Everybody's newest pose to everybody, 20 times a second (§10.1). In SYNC too: player 0's
+    /// is where the marker is (§10.7).
     private func sendPoses(_ now: Double) {
         guard now >= nextPoseBatchSec else { return }
         nextPoseBatchSec = max(nextPoseBatchSec + config.poseIntervalSec, now)
         switch phase {
-        case .menu, .lobby, .sync: return
-        case .countdown, .standoff, .live, .end: break
+        case .menu, .lobby: return
+        case .sync, .countdown, .standoff, .live, .end: break
         }
         let poses = slots.compactMap { $0?.isConnected == true ? $0?.latestPose : nil }
         if !poses.isEmpty { link.send(.poseBatch(PoseBatchMsg(poses: poses)), to: peers) }
@@ -288,16 +322,22 @@ public final class MatchHost {
             onShot?(shot, verdict)
         case .devicePose(let pose):
             guard pose.playerId == id else { return count(.wrongSender) }
+            // Sent before its phone heard that the round is over.
+            guard phase != .lobby else { return }
+            let isNews = slots[Int(id)]?.isSynced == false
             slots[Int(id)]?.latestPose = pose
             slots[Int(id)]?.poses.add(pose)
             slots[Int(id)]?.isSynced = true
             slots[Int(id)]?.lastPoseSec = time.nowSec
             let now = nowMs
-            if changeLife(id, { $0.tracking(pose.tracking, atMs: now) }) { broadcastRoster() }
+            if changeLife(id, { $0.tracking(pose.tracking, atMs: now) }) || isNews { broadcastRoster() }
             if slots[Int(id)]?.weapon != pose.weapon {
                 slots[Int(id)]?.weapon = pose.weapon
                 broadcastRoster()
             }
+        case .lobbyVote(let vote):
+            guard vote.playerId == id else { return count(.wrongSender) }
+            setVote(wantsCount: vote.wantsCount, for: id)
         case .clockPing(let ping):
             guard ping.playerId == id else { return count(.wrongSender) }
             link.send(.clockPong(ClockPongMsg(t0: ping.t0, serverTimeSec: time.nowSec)), to: [peer])
@@ -339,6 +379,9 @@ public final class MatchHost {
     /// the app was force-quit; the new one replaces it.
     private func reconnect(_ id: UInt8, peer: PeerId, name: String) {
         if let old = slots[Int(id)]?.peer { link.disconnect(old) }
+        // It may be a relaunched app, which has to scan again; one that is still aligned says
+        // so with its next pose.
+        forgetPoses(id)
         slots[Int(id)]?.peer = peer
         slots[Int(id)]?.disconnectedAtSec = nil
         slots[Int(id)]?.name = name
@@ -365,12 +408,15 @@ public final class MatchHost {
         guard let id = slot(of: peer) else { return }
         slots[Int(id)]?.peer = nil
         slots[Int(id)]?.disconnectedAtSec = time.nowSec
-        // The next connection may be a relaunched app, which has to scan again.
-        slots[Int(id)]?.isSynced = false
-        slots[Int(id)]?.poses.reset()
-        slots[Int(id)]?.latestPose = nil
+        forgetPoses(id)
         let now = nowMs
         if changeLife(id, { $0.disconnect(atMs: now) }) { broadcastRoster() }
+    }
+
+    private func forgetPoses(_ id: UInt8) {
+        slots[Int(id)]?.isSynced = false
+        slots[Int(id)]?.latestPose = nil
+        slots[Int(id)]?.poses.reset()
     }
 
     /// Fewer players wins; red on a tie.

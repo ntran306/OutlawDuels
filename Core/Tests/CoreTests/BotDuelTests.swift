@@ -108,7 +108,7 @@ private final class Player {
         weak.fight(every: 2.0, accuracy: 0.2)
         weak.run(200) { weak.duel.result != nil }
         #expect(weak.duel.director.skill < 0.5)
-        #expect(weak.duel.botKills > weak.duel.myKills)
+        #expect(weak.duel.opponentKills > weak.duel.myKills)
     }
 }
 
@@ -278,17 +278,17 @@ private final class Player {
         p.run(60) { p.duel.flowEvent(on: .dead) == .roundEnded }
         #expect(p.duel.flowEvent(on: .match) == .roundEnded && p.duel.flowEvent(on: .results) == nil)
         p.run(20)                                                    // the results stay
-        #expect(p.duel.result?.won == false && p.duel.result?.isDraw == false && p.duel.botKills == 2)
+        #expect(p.duel.result?.won == false && p.duel.result?.isDraw == false && p.duel.opponentKills == 2)
     }
 
     @Test func itKnowsWhereToTurnForTheBot() throws {
         let p = Player()
         p.duel.bot.skill = BotSkill(intervalSec: 60, hitChance: 0, telegraphSec: 0.1, speedMs: 0)
         p.run(1)
-        #expect(abs(try #require(p.duel.turnToBotRad)) < 0.01)
+        #expect(abs(try #require(p.duel.turnToOpponentRad(from: p.pose))) < 0.01)
         p.pose.rotation = .axisAngle(Vec3(0, 1, 0), -0.8)                // turned right: the bot is to the left
         p.run(0.1)
-        #expect(abs(try #require(p.duel.turnToBotRad) - 0.8) < 0.02)
+        #expect(abs(try #require(p.duel.turnToOpponentRad(from: p.pose)) - 0.8) < 0.02)
     }
 }
 

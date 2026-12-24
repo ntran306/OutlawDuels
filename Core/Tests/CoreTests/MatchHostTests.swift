@@ -154,7 +154,7 @@ private final class Match {
     @Test func versionMismatchIsRefused() {
         let match = Match()
         let phone = match.phone()
-        phone.hello(version: 2)
+        phone.hello(version: PROTOCOL_VERSION + 1)
         match.run(0.1)
         #expect(phone.reject == .versionMismatch && phone.isClosed && phone.welcomes.isEmpty)
         #expect(match.host.roster.players.isEmpty)
@@ -165,7 +165,7 @@ private final class Match {
     @Test func versionMismatchIsReportedEvenWhenTheHelloHasAnotherLayout() {
         let match = Match()
         let phone = match.phone()
-        let payload: [UInt8] = [2, 0] + Array(repeating: 0xEE, count: 40)
+        let payload: [UInt8] = [UInt8(PROTOCOL_VERSION) + 1, 0] + Array(repeating: 0xEE, count: 40)
         phone.end.send([UInt8(payload.count + 1), 0, MsgType.hello.rawValue] + payload, to: nil, reliable: true)
         match.run(0.1)
         #expect(phone.reject == .versionMismatch && phone.isClosed)
@@ -226,6 +226,7 @@ private final class Match {
         let match = Match()
         let phones = match.join(2)
         match.host.setPhase(.live)
+        match.run(0.1)
         phones[1].shoot(0)
         match.run(0.5)
         // Force-quit: the old connection never closed, the new one replaces it.
@@ -278,6 +279,7 @@ private final class Match {
         let match = Match(LoopbackConfig(delaySec: 0.020, reorder: 0.3))
         let phone = match.join(1)[0]
         phone.pose = nil
+        match.host.setPhase(.live)                             // the lobby takes no poses
         match.run(0.2)
         var newest: UInt32 = 0
         for i in 2_000_001...2_000_200 {

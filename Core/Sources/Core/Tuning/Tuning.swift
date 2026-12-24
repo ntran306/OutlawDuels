@@ -168,6 +168,10 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var syncMarkerMaxTiltDeg: Double = 30
     public var syncRangeMinM: Double = 0.3
     public var syncRangeMaxM: Double = 0.8
+    public var syncMinSpanS: Double = 0.8
+    /// The marker's centre from the rear camera, phone upright, seen from the front (iPhone 12).
+    public var markerRightM: Double = -0.022
+    public var markerUpM: Double = -0.045
 
     // §8 hit test
     public var hitSphereRadiusM: Double = 0.25

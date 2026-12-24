@@ -16,6 +16,7 @@ public enum NetMessage: Sendable, Equatable {
     case clockPong(ClockPongMsg)
     case killcamClipHeader(KillcamClipHeader)
     case shotFx(ShotFxMsg)
+    case lobbyVote(LobbyVoteMsg)
 
     public var body: any WireMessage {
         switch self {
@@ -33,6 +34,7 @@ public enum NetMessage: Sendable, Equatable {
         case .clockPong(let m): m
         case .killcamClipHeader(let m): m
         case .shotFx(let m): m
+        case .lobbyVote(let m): m
         }
     }
 
@@ -54,6 +56,7 @@ public enum NetMessage: Sendable, Equatable {
         case .clockPong: self = .clockPong(try ClockPongMsg(from: &r))
         case .killcamClipHeader: self = .killcamClipHeader(try KillcamClipHeader(from: &r))
         case .shotFx: self = .shotFx(try ShotFxMsg(from: &r))
+        case .lobbyVote: self = .lobbyVote(try LobbyVoteMsg(from: &r))
         }
     }
 }

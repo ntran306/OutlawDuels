@@ -17,12 +17,14 @@ public enum Screen: UInt8, Sendable, Equatable, CaseIterable {
 }
 
 /// What the briefing, the match and the results are for.
-public enum GameKind: UInt8, Sendable, Equatable, CaseIterable { case practiceRange, botDuel }
+public enum GameKind: UInt8, Sendable, Equatable, CaseIterable { case practiceRange, botDuel, friendDuel }
 
 public enum FlowEvent: Sendable, Equatable {
     case launchFinished, setUseCount(Bool), tapPractice, tapBotDuel, tapHost, tapJoin, tapSettings, tapBack, tapStart,
          cameraReady, countdownFinished, roundEnded, tapAgain, tapMenu, tapPause, tapResume, tapLeave,
-         allSynced, died, respawned, hostLost, codeScanned
+         allSynced, died, respawned, hostLost, codeScanned,
+         // §10.7: a match between phones.
+         matchStarted, backToLobby, realign
 }
 
 public enum TransitionKind: UInt8, Sendable, Equatable {
@@ -64,6 +66,7 @@ public struct AppFlow: Sendable, Equatable {
             return nil
         }
         if e == .hostLost {
+            if screen == .lobby { return go(.menu, .sunSlideBack) }
             return screen.isCameraScreen ? go(.menu, .dawn) : nil
         }
         let liveStart: Screen = useCount ? .countdown : .match
@@ -80,9 +83,12 @@ public struct AppFlow: Sendable, Equatable {
         case (.menu, .tapSettings):
             settingsReturn = .menu
             return go(.settings, .sunSlide)
-        case (.menu, .tapHost): return go(.lobby, .sunSlide)
+        case (.menu, .tapHost):
+            game = .friendDuel
+            return go(.lobby, .sunSlide)
         case (.menu, .tapJoin):
             guard !awaitingCamera else { return nil }
+            game = .friendDuel
             awaitingCamera = true
             return FlowStep(to: .menu, kind: .none)
         case (.menu, .cameraReady):
@@ -105,9 +111,18 @@ public struct AppFlow: Sendable, Equatable {
             return go(liveStart, .dusk)
 
         case (.lobby, .tapBack): return go(.menu, .sunSlideBack)
-        case (.lobby, .tapStart): return go(.sync, .dusk)
+        case (.lobby, .matchStarted):
+            guard !awaitingCamera else { return nil }
+            awaitingCamera = true
+            return FlowStep(to: .lobby, kind: .none)
+        case (.lobby, .cameraReady):
+            guard awaitingCamera else { return nil }
+            return go(.sync, .dusk)
 
         case (.sync, .allSynced): return go(liveStart, .cut)
+        case (.sync, .tapLeave): return go(.menu, .dawn)
+        case (.sync, .backToLobby), (.results, .backToLobby): return go(.lobby, .dawn)
+        case (.match, .realign), (.dead, .realign), (.pause, .realign): return go(.sync, .scrimIn)
 
         case (.countdown, .countdownFinished): return go(.match, .cut)
 
@@ -120,11 +135,14 @@ public struct AppFlow: Sendable, Equatable {
             settingsReturn = .pause
             return go(.settings, .sunSlide)
         case (.pause, .tapLeave): return go(.menu, .dawn)
+        // A match between people goes on behind this menu.
+        case (.pause, .roundEnded): return go(.results, .scrimIn)
+        case (.pause, .died): return go(.dead, .scrimIn)
 
         case (.dead, .respawned): return go(.match, .scrimOut)
         case (.dead, .roundEnded): return go(.results, .scrimIn)
 
-        case (.results, .tapAgain): return go(liveStart, .scrimOut)
+        case (.results, .tapAgain), (.results, .allSynced): return go(liveStart, .scrimOut)
         case (.results, .tapMenu): return go(.menu, .dawn)
 
         default: return nil

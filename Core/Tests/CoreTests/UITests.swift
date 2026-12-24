@@ -126,19 +126,40 @@ import Testing
     }
 
     @Test func lobbyStartToSync() {
-        #expect(step(lobby, .tapStart) == FlowStep(to: .sync, kind: .dusk))
+        var f = lobby
+        #expect(f.handle(.cameraReady) == nil)
+        #expect(f.handle(.matchStarted) == FlowStep(to: .lobby, kind: .none))
+        #expect(f.handle(.matchStarted) == nil)
+        #expect(f.handle(.cameraReady) == FlowStep(to: .sync, kind: .dusk))
+        #expect(f.game == .friendDuel)
+    }
+
+    @Test func aMatchBetweenPhonesTakesItsOwnWays() {
+        var sync = lobby
+        _ = sync.handle(.matchStarted)
+        _ = sync.handle(.cameraReady)
+        #expect(step(sync, .backToLobby) == FlowStep(to: .lobby, kind: .dawn))
+        #expect(step(sync, .tapLeave) == FlowStep(to: .menu, kind: .dawn))
+        for f in [match, pause] { #expect(step(f, .realign) == FlowStep(to: .sync, kind: .scrimIn)) }
+        #expect(step(pause, .roundEnded) == FlowStep(to: .results, kind: .scrimIn))
+        #expect(step(pause, .died) == FlowStep(to: .dead, kind: .scrimIn))
+        #expect(step(results, .backToLobby) == FlowStep(to: .lobby, kind: .dawn))
+        #expect(step(results, .allSynced) == step(results, .tapAgain))
+        #expect(step(lobby, .hostLost) == FlowStep(to: .menu, kind: .sunSlideBack))
     }
 
     @Test func syncToCountdownWithCount() {
         var f = lobby
         _ = f.handle(.setUseCount(true))
-        _ = f.handle(.tapStart)
+        _ = f.handle(.matchStarted)
+        _ = f.handle(.cameraReady)
         #expect(f.handle(.allSynced) == FlowStep(to: .countdown, kind: .cut))
     }
 
     @Test func syncToMatchWithoutCount() {
         var f = lobby
-        _ = f.handle(.tapStart)
+        _ = f.handle(.matchStarted)
+        _ = f.handle(.cameraReady)
         #expect(f.handle(.allSynced) == FlowStep(to: .match, kind: .cut))
     }
 
@@ -194,10 +215,12 @@ import Testing
         var dead = match
         _ = dead.handle(.died)
         var sync = lobby
-        _ = sync.handle(.tapStart)
+        _ = sync.handle(.matchStarted)
+        _ = sync.handle(.cameraReady)
         var countdown = lobby
         _ = countdown.handle(.setUseCount(true))
-        _ = countdown.handle(.tapStart)
+        _ = countdown.handle(.matchStarted)
+        _ = countdown.handle(.cameraReady)
         _ = countdown.handle(.allSynced)
         for f in [match, pause, results, dead, sync, countdown, join] {
             #expect(f.screen.isCameraScreen)
@@ -206,7 +229,7 @@ import Testing
     }
 
     @Test func hostLostIsIgnoredOnSkyScreens() {
-        for f in [AppFlow(), menu, briefing, lobby, flow(.launchFinished, .tapSettings)] {
+        for f in [AppFlow(), menu, briefing, flow(.launchFinished, .tapSettings)] {
             #expect(step(f, .hostLost) == nil)
         }
     }
@@ -218,16 +241,17 @@ import Testing
             .launchFinished, .tapPractice, .tapBotDuel, .tapHost, .tapJoin, .tapSettings, .tapBack, .tapStart, .cameraReady,
             .countdownFinished, .roundEnded, .tapAgain, .tapMenu, .tapPause, .tapResume, .tapLeave, .allSynced,
             .died, .respawned, .hostLost, .codeScanned,
+            .matchStarted, .backToLobby, .realign,
         ]
         let allowed: [(AppFlow, [FlowEvent])] = [
             (AppFlow(), [.launchFinished]),
             (menu, [.tapPractice, .tapBotDuel, .tapHost, .tapJoin, .tapSettings]),
             (flow(.launchFinished, .tapSettings), [.tapBack]),
             (briefing, [.tapBack, .tapStart]),
-            (lobby, [.tapBack, .tapStart]),
-            (match, [.tapPause, .roundEnded, .died, .hostLost]),
-            (pause, [.tapResume, .tapSettings, .tapLeave, .hostLost]),
-            (results, [.tapAgain, .tapMenu, .hostLost]),
+            (lobby, [.tapBack, .matchStarted, .hostLost]),
+            (match, [.tapPause, .roundEnded, .died, .hostLost, .realign]),
+            (pause, [.tapResume, .tapSettings, .tapLeave, .hostLost, .realign, .roundEnded, .died]),
+            (results, [.tapAgain, .tapMenu, .hostLost, .allSynced, .backToLobby]),
             (join, [.codeScanned, .tapBack, .hostLost]),
         ]
         for (f, ok) in allowed {

@@ -3,7 +3,7 @@ import Foundation
 // Every message of PLAN.md §12 and §1B.9. Byte counts are payload sizes, without the framing
 // of `MessageCodec`. Raise `PROTOCOL_VERSION` on any change here.
 
-public let PROTOCOL_VERSION: UInt16 = 1
+public let PROTOCOL_VERSION: UInt16 = 2
 
 public enum WeaponKind: UInt8, Sendable, CaseIterable { case fingerGun = 0, bow = 1 }
 public enum Team: UInt8, Sendable, CaseIterable { case none = 0, red = 1, blue = 2 }
@@ -19,10 +19,11 @@ public enum CameraFacing: UInt8, Sendable, CaseIterable { case rear = 0, front }
 
 /// First byte of every message. `hello` and `joinReject` must keep their numbers in every
 /// protocol version, or a version mismatch could not be reported.
-/// Kept free: 15 `SyncPoseMsg`, 16 `KillcamChunkMsg`, 17 `LobbyVoteMsg`.
+/// Kept free: 15 (once planned as `SyncPoseMsg`), 16 `KillcamChunkMsg`.
 public enum MsgType: UInt8, Sendable, CaseIterable {
     case hello = 1, welcome, joinReject, roster, devicePose, poseBatch, shot, hit
     case lifeState, matchState, clockPing, clockPong, killcamClipHeader, shotFx
+    case lobbyVote = 17
 }
 
 public protocol WireMessage: Sendable, Equatable {
@@ -119,6 +120,8 @@ public struct WelcomeMsg: WireMessage {
 
 public enum JoinRejectReason: UInt8, Sendable, CaseIterable {
     case versionMismatch = 1, wrongMatch = 2, full = 3, matchInProgress = 4
+    /// To players already in: the host has ended the match (§10.7).
+    case hostLeft = 5
 }
 
 /// host -> client, then the connection closes. 1 byte.
@@ -143,8 +146,13 @@ public struct RosterEntry: Sendable, Equatable {
     public var deaths: UInt8
     public var weapon: WeaponKind
     public var name: String
+    /// Votes for the 3-2-1 count (§10.2).
+    public var wantsCount: Bool
+    /// Has an accepted alignment (§10.7).
+    public var isSynced: Bool
+    public var isBot: Bool
 
-    public init(playerId: UInt8, team: Team, colorIndex: UInt8, lifeState: LifeState, hp: UInt8, kills: UInt8, deaths: UInt8, weapon: WeaponKind, name: String) {
+    public init(playerId: UInt8, team: Team, colorIndex: UInt8, lifeState: LifeState, hp: UInt8, kills: UInt8, deaths: UInt8, weapon: WeaponKind, name: String, wantsCount: Bool = false, isSynced: Bool = false, isBot: Bool = false) {
         self.playerId = playerId
         self.team = team
         self.colorIndex = colorIndex
@@ -154,6 +162,9 @@ public struct RosterEntry: Sendable, Equatable {
         self.deaths = deaths
         self.weapon = weapon
         self.name = name.limited(toUTF8Bytes: HelloMsg.maxNameBytes)
+        self.wantsCount = wantsCount
+        self.isSynced = isSynced
+        self.isBot = isBot
     }
 
     func write(to w: inout ByteWriter) {
@@ -165,6 +176,7 @@ public struct RosterEntry: Sendable, Equatable {
         w.write(kills)
         w.write(deaths)
         w.write(weapon)
+        w.write(UInt8((wantsCount ? 1 : 0) | (isSynced ? 2 : 0) | (isBot ? 4 : 0)))
         w.write(name, maxBytes: HelloMsg.maxNameBytes)
     }
 
@@ -178,11 +190,16 @@ public struct RosterEntry: Sendable, Equatable {
         kills = try r.readUInt8()
         deaths = try r.readUInt8()
         weapon = try r.readEnum(WeaponKind.self)
+        let flags = try r.readUInt8()
+        guard flags < 8 else { throw .invalidValue }
+        wantsCount = flags & 1 != 0
+        isSynced = flags & 2 != 0
+        isBot = flags & 4 != 0
         name = try r.readString(maxBytes: HelloMsg.maxNameBytes)
     }
 }
 
-/// host -> all, on any change and every 1.0 s during LIVE. 1 + sum of (9 + n) bytes.
+/// host -> all, on any change and every 1.0 s during LIVE. 1 + sum of (10 + n) bytes.
 public struct RosterMsg: WireMessage {
     public static let msgType = MsgType.roster
     public static let maxPlayers = 10
@@ -527,10 +544,10 @@ public struct MatchStateMsg: WireMessage {
     /// `.none` until END, and for a draw.
     public var winner: Team
     public var endReason: MatchEndReason
-    /// Bit 0: `useCount` (§10.2). The other bits are 0.
+    /// Bit 0: `useCount` (§10.2). Bit 1: `freeFrame` (§10.7). The other bits are 0.
     public var flags: UInt8
 
-    public init(phase: MatchPhase, matchId: UInt32, serverTimeMs: UInt32, phaseStartMs: UInt32, phaseDurationMs: UInt32 = 0, scoreRed: UInt16 = 0, scoreBlue: UInt16 = 0, killTarget: UInt8 = 0, winner: Team = .none, endReason: MatchEndReason = .none, useCount: Bool = false) {
+    public init(phase: MatchPhase, matchId: UInt32, serverTimeMs: UInt32, phaseStartMs: UInt32, phaseDurationMs: UInt32 = 0, scoreRed: UInt16 = 0, scoreBlue: UInt16 = 0, killTarget: UInt8 = 0, winner: Team = .none, endReason: MatchEndReason = .none, useCount: Bool = false, freeFrame: Bool = false) {
         self.phase = phase
         self.matchId = matchId
         self.serverTimeMs = serverTimeMs
@@ -541,10 +558,12 @@ public struct MatchStateMsg: WireMessage {
         self.killTarget = killTarget
         self.winner = winner
         self.endReason = endReason
-        flags = useCount ? 1 : 0
+        flags = (useCount ? 1 : 0) | (freeFrame ? 2 : 0)
     }
 
     public var useCount: Bool { flags & 1 != 0 }
+    /// The host has no marker: every phone's own AR frame is the shared one.
+    public var freeFrame: Bool { flags & 2 != 0 }
 
     public func write(to w: inout ByteWriter) {
         w.write(phase)
@@ -572,6 +591,29 @@ public struct MatchStateMsg: WireMessage {
         winner = try r.readEnum(Team.self)
         endReason = try r.readEnum(MatchEndReason.self)
         flags = try r.readUInt8()
+    }
+}
+
+/// client -> host in the lobby. 2 bytes: 1+1.
+public struct LobbyVoteMsg: WireMessage {
+    public static let msgType = MsgType.lobbyVote
+    public var playerId: UInt8
+    /// For the 3-2-1 count (§10.2).
+    public var wantsCount: Bool
+
+    public init(playerId: UInt8, wantsCount: Bool) {
+        self.playerId = playerId
+        self.wantsCount = wantsCount
+    }
+
+    public func write(to w: inout ByteWriter) {
+        w.write(playerId)
+        w.write(wantsCount)
+    }
+
+    public init(from r: inout ByteReader) throws(CodecError) {
+        playerId = try r.readPlayerId()
+        wantsCount = try r.readBool()
     }
 }
 

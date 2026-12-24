@@ -26,6 +26,19 @@ public protocol Transport: AnyObject {
     var onPeerClosed: ((_ peer: PeerId) -> Void)? { get set }
 }
 
+/// A transport that works only while its owner calls it, every frame.
+public protocol PolledTransport: Transport {
+    /// Sends what is waiting and delivers what has arrived.
+    func poll()
+}
+
+/// The client end of a real network: it can connect again (§10.4).
+public protocol DialingTransport: PolledTransport {
+    /// Drops the connection, with nothing in `onPeerClosed`, and opens a new one. What is
+    /// sent reliably before that is open waits for it.
+    func redial()
+}
+
 /// Which path a message takes (§10.1).
 public enum Delivery: Sendable, Equatable {
     case reliable
@@ -47,7 +60,7 @@ public enum Delivery: Sendable, Equatable {
 extension MsgType {
     public var delivery: Delivery {
         switch self {
-        case .hello, .welcome, .joinReject, .roster, .lifeState, .matchState, .killcamClipHeader: .reliable
+        case .hello, .welcome, .joinReject, .roster, .lifeState, .matchState, .killcamClipHeader, .lobbyVote: .reliable
         case .devicePose, .poseBatch: .sequenced
         case .clockPing, .clockPong, .shotFx: .unreliable
         // Not sequenced: a late shot is a different shot, not an old version of the newest.
@@ -166,6 +179,15 @@ public final class MessageLink {
     public func disconnect(_ peer: PeerId) {
         filter.reset(sender: peer)
         transport.disconnect(peer)
+    }
+
+    /// False when the transport cannot connect again.
+    @discardableResult
+    public func redial() -> Bool {
+        guard let dialer = transport as? any DialingTransport else { return false }
+        filter.reset(sender: hostPeer)
+        dialer.redial()
+        return true
     }
 
     private func receive(from peer: PeerId, frame: [UInt8], reliable: Bool) {

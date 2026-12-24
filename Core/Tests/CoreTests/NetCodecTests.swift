@@ -19,6 +19,7 @@ private struct MessageMaker {
     mutating func u8() -> UInt8 { int(0...255) }
     mutating func u16() -> UInt16 { int(0...UInt16.max) }
     mutating func u32() -> UInt32 { int(0...UInt32.max) }
+    mutating func flag() -> Bool { Bool.random(using: &rng) }
     mutating func id() -> UInt8 { int(0...9) }
 
     mutating func pose() -> DevicePoseMsg {
@@ -39,7 +40,7 @@ private struct MessageMaker {
             return .joinReject(JoinRejectMsg(reason: pick(JoinRejectReason.self)))
         case .roster:
             return .roster(RosterMsg(players: (0..<int(0...10)).map { (_: Int) in
-                RosterEntry(playerId: id(), team: pick(Team.self), colorIndex: id(), lifeState: pick(LifeState.self), hp: int(0...100), kills: u8(), deaths: u8(), weapon: pick(WeaponKind.self), name: name())
+                RosterEntry(playerId: id(), team: pick(Team.self), colorIndex: id(), lifeState: pick(LifeState.self), hp: int(0...100), kills: u8(), deaths: u8(), weapon: pick(WeaponKind.self), name: name(), wantsCount: flag(), isSynced: flag(), isBot: flag())
             }))
         case .devicePose:
             return .devicePose(pose())
@@ -52,7 +53,7 @@ private struct MessageMaker {
         case .lifeState:
             return .lifeState(LifeStateMsg(playerId: id(), state: pick(LifeState.self), hp: int(0...100), killerId: Bool.random(using: &rng) ? id() : noPlayer, serverTimeMs: u32(), durationMs: u32()))
         case .matchState:
-            return .matchState(MatchStateMsg(phase: pick(MatchPhase.self), matchId: u32(), serverTimeMs: u32(), phaseStartMs: u32(), phaseDurationMs: u32(), scoreRed: u16(), scoreBlue: u16(), killTarget: u8(), winner: pick(Team.self), endReason: pick(MatchEndReason.self), useCount: Bool.random(using: &rng)))
+            return .matchState(MatchStateMsg(phase: pick(MatchPhase.self), matchId: u32(), serverTimeMs: u32(), phaseStartMs: u32(), phaseDurationMs: u32(), scoreRed: u16(), scoreBlue: u16(), killTarget: u8(), winner: pick(Team.self), endReason: pick(MatchEndReason.self), useCount: flag(), freeFrame: flag()))
         case .clockPing:
             return .clockPing(ClockPingMsg(playerId: id(), t0: Double.random(in: 0...1e6, using: &rng)))
         case .clockPong:
@@ -61,6 +62,8 @@ private struct MessageMaker {
             return .killcamClipHeader(KillcamClipHeader(clipId: u16(), ownerId: id(), victimId: id(), shotId: u16(), widthPx: 270, heightPx: 480, fps: 15, frameCount: 75, endServerTimeMs: u32(), totalBytes: u32(), chunkCount: u16()))
         case .shotFx:
             return .shotFx(ShotFxMsg(shotId: u16(), shooterId: id(), weapon: pick(WeaponKind.self), serverTimeMs: u32(), origin: vec(), end: vec()))
+        case .lobbyVote:
+            return .lobbyVote(LobbyVoteMsg(playerId: id(), wantsCount: flag()))
         }
     }
 }
@@ -83,7 +86,7 @@ private final class StubTransport: Transport {
         case .hello(let m): 27 + m.name.utf8.count
         case .welcome: 12
         case .joinReject: 1
-        case .roster(let m): 1 + m.players.map { 9 + $0.name.utf8.count }.reduce(0, +)
+        case .roster(let m): 1 + m.players.map { 10 + $0.name.utf8.count }.reduce(0, +)
         case .devicePose: 28
         case .poseBatch(let m): 4 + 28 * m.poses.count
         case .shot: 46
@@ -94,6 +97,7 @@ private final class StubTransport: Transport {
         case .clockPong: 16
         case .killcamClipHeader: 22
         case .shotFx: 32
+        case .lobbyVote: 2
         }
     }
 
@@ -120,11 +124,11 @@ private final class StubTransport: Transport {
     @Test func fullMessagesHaveThePlansTotals() {
         var make = MessageMaker(seed: 1)
         let entry = RosterEntry(playerId: 0, team: .red, colorIndex: 0, lifeState: .alive, hp: 100, kills: 0, deaths: 0, weapon: .fingerGun, name: "sixteen bytes ok")
-        #expect(MessageCodec.payload(.roster(RosterMsg(players: Array(repeating: entry, count: 10)))).count == 251)
+        #expect(MessageCodec.payload(.roster(RosterMsg(players: Array(repeating: entry, count: 10)))).count == 261)
         let poses = (0..<10).map { _ in make.pose() }
         #expect(MessageCodec.payload(.poseBatch(PoseBatchMsg(poses: poses))).count == 284)
         // An 11th player is not sent rather than breaking the receiver.
-        #expect(MessageCodec.payload(.roster(RosterMsg(players: Array(repeating: entry, count: 11)))).count == 251)
+        #expect(MessageCodec.payload(.roster(RosterMsg(players: Array(repeating: entry, count: 11)))).count == 261)
         #expect(MessageCodec.payload(.poseBatch(PoseBatchMsg(poses: poses + [poses[0]]))).count == 284)
     }
 
@@ -136,11 +140,11 @@ private final class StubTransport: Transport {
     }
 
     @Test func enumNumbersAreThePlans() {
-        #expect(PROTOCOL_VERSION == 1)
+        #expect(PROTOCOL_VERSION == 2)
         #expect(MatchPhase.allCases.map(\.rawValue) == [0, 1, 2, 3, 4, 5, 6])
         #expect(MatchPhase.standoff.rawValue == 6)
         #expect(LifeState.disconnected.rawValue == 5)
-        #expect(JoinRejectReason.allCases.map(\.rawValue) == [1, 2, 3, 4])
+        #expect(JoinRejectReason.allCases.map(\.rawValue) == [1, 2, 3, 4, 5])
         #expect(MsgType.hello.rawValue == 1 && MsgType.joinReject.rawValue == 3)
     }
 

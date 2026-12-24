@@ -1235,7 +1235,7 @@ camera fix. This is listed in §15.
 
 ## 10. Network
 
-Network.framework, host mode. The host runs one `NWListener` for UDP on port 7777 (pose
+**Changed 2026-12-24: plain sockets instead of Network.framework, see §10.7.** Host mode. The host runs one listener for UDP on port 7777 (pose
 stream and other unreliable messages) and one for TCP on port 7778 (everything reliable).
 A client opens an `NWConnection` of each kind to the address in the join QR. All messages
 are the structs of §12, encoded by `Core/Net/MessageCodec.swift`; `App/Net/NetworkTransport`
@@ -1366,7 +1366,7 @@ no laptop); this adds the laptop as an optional host that runs the same host cod
 | Shared frame | There is no host screen to scan, so alignment uses the printed marker (§1B.4), which needs no host phone. Clock: the laptop's uptime is server time (§5). |
 | Slots | All 10 slots are players. |
 | What it does not fix | Networks that block device-to-device traffic (client isolation, many guest and campus networks): the phones must still reach the laptop. Only an internet relay (§18) gets past that. Personal Hotspot still works if the laptop joins the hotspot. |
-| When | Phase 4, after a 1 v 1 works phone-hosted in Phase 3b. Earlier, in 3b, if the host phone fails the heat or frame-rate criteria while hosting. |
+| When | A first version with a bot and one player comes with §10.7; the full one (several phones, printed marker) in Phase 4, or in 3b if the host phone fails the heat or frame-rate criteria while hosting. |
 | Acceptance | 2 phones plus the laptop host: a duel to 5 completes 3 times in a row; force-quitting one player's app does not end the match and it rejoins in <= 15 s; laptop host CPU < 10 %; pose loss < 2 %; the 10-player load test of Phase 4 passes against it. |
 | (U) | Windows Firewall must allow inbound UDP 7777 and TCP 7778 for `OutlawHost` (Windows asks on first run); Swift socket code on Windows is untested here. |
 
@@ -1395,6 +1395,91 @@ The shooter's own hit test (§8 condition 1) runs in `shoot`, on every living en
 sphere at `atSec`; the host repeats it from its own `PoseHistory` with radius 1.25 m, and with
 the 1.0–30 m range widened by the same 1.0 m margin. Left for 3b: the three reconnect
 attempts of §10.4 (they need a transport that can dial again) and §8 conditions 2 and 3.
+
+### 10.7 Phone to phone: sockets, room sync, reconnect (plan, 2026-12-24)
+
+First part of Phase 3b: two phones, or one phone and the laptop, play a whole duel over
+Wi-Fi. Not in this part: §8 conditions 2 and 3 (**shots pass through walls until then**),
+camera-based correction (§1B.7), more than 2 players in the app, the killcam.
+
+**Changes to earlier sections**
+
+| Earlier | Now | Why |
+|---|---|---|
+| §10: Network.framework on the phone, a second transport on the laptop | One `SocketTransport` on plain non-blocking sockets (BSD on iOS, macOS and Linux; Winsock on Windows), in the package target `CoreSockets`. The phone and the laptop use the same file | It is tested on the laptop and in CI with real sockets; Network.framework could only be tested on a phone |
+| §10.5: the laptop host waits for Phase 4 | `odhost` now, with a bot: `swift run --package-path Core odhost` | There is one iPhone. This tests join, clock, poses, shots and reconnect over real Wi-Fi without a second one |
+| §6: the shared frame has its origin at the marker | The shared frame **is** the host phone's AR frame; the host's alignment is the identity | One step less that can fail; nothing depends on where the origin is |
+| §10.1: `SyncPoseMsg` | Dropped. The host sends `PoseBatchMsg` in SYNC too, and player 0 is the marker's holder | The same data on the path that is already tested |
+| §10.3: `KILLCAM_S` 5.0 | `botKillcamS` 1.5 until the killcam exists (Phase 5) | 8 s of waiting for a clip nobody sees |
+
+**`SocketTransport`** (`Core/Sources/CoreSockets/SocketTransport.swift`): no threads. The owner
+calls `poll()` every frame. On a phone the match adds at most one frame (16.7 ms, 8 on
+average) at the host per shot; a wait on the socket can replace that later.
+
+| Rule | Value |
+|---|---|
+| Ports | UDP 7777, TCP 7778 (`JoinCode.port`, +1) |
+| Which datagram belongs to whom | The client binds its UDP socket to the same local port number as its TCP connection; the host accepts a datagram only from the (address, port) of an open TCP connection (§1B.9) |
+| TCP | no delay; output buffered while connecting or full; > 256 kB unsent closes it |
+| `disconnect` | Send what is left, shut down writing, read until the other side closes or 1.0 s, then close; closing at once could destroy a `JoinRejectMsg` on its way |
+| Limits | 32 connections; 64 kB read per connection and poll |
+
+**`MatchClient` connection states**
+
+| From | To | Condition |
+|---|---|---|
+| JOINING | JOINED | `WelcomeMsg` |
+| JOINING | JOINING, dials again | The connection closed, 1.0 s ago |
+| JOINING | CLOSED (`unreachable`) | 5.0 s without a welcome |
+| JOINING, RECONNECTING | CLOSED (`rejected`) | `JoinRejectMsg` |
+| JOINED | RECONNECTING, attempt 1 | Nothing from the host for 3.0 s, or the connection closed |
+| RECONNECTING | attempt 2, 3 | 2.0 s after the attempt before |
+| RECONNECTING | JOINED | `WelcomeMsg`; clock and poses start over |
+| RECONNECTING | CLOSED (`closed`) | 2.0 s after attempt 3: about 9 s after the last message |
+
+**Messages** (`PROTOCOL_VERSION` 2): `LobbyVoteMsg { playerId: UInt8, wantsCount: Bool }`, type 17,
+2 bytes, client -> host, TCP. `RosterEntry` gains `flags: UInt8` (bit 0 votes for the count, bit 1
+synced, bit 2 bot), so an entry is 10 + n bytes and the largest roster 261. `MatchStateMsg.flags`
+bit 1 `freeFrame`: the host has no marker, each phone's own AR frame is the shared one (the laptop
+with a bot and one player).
+
+**Room sync** (`Core/Math/FrameAlignment.swift`). Each camera frame in which ARKit tracks the
+marker gives one sample: the marker's centre and normal in the client's frame, and the same in the
+host's frame from the host's pose at that server time (`PoseHistory`).
+
+| Item | Rule |
+|---|---|
+| Marker centre from the host's pose | ARKit's camera axes with the phone upright: +X down, +Y right (seen from the front), +Z out of the screen. Centre = position + rotation * (`-markerUpM`, `markerRightM`, 0) with `markerRightM` -0.022, `markerUpM` -0.045 (tunable, iPhone 12, (U)); normal = +Z |
+| A sample counts | normal within 30 degrees of horizontal in both frames; distance 0.25–1.0 m; host speed <= 0.05 m/s |
+| Accepted | in the last 1.0 s: >= 20 samples over >= 0.8 s, circular std of yaw <= 1.0 degree, std of position <= 0.01 m |
+| Shown otherwise | "MOVE CLOSER", "MOVE BACK", "FACE THE SCREEN", "HOST: HOLD STILL", "HOLD STILL" (enough samples, too much spread) |
+| Marker image | `App/Resources/sync_marker.png` from `tools/make_marker.py`, shown 60 mm wide at full brightness; `ppi` by model in `Core/Math/DisplayTable.swift` |
+
+**`MatchSession`** (`Core/Match/MatchSession.swift`) is what the app runs, as `BotDuel` is for the bot:
+it owns the client, on the host phone also the `MatchHost`, and turns local poses and rays into
+shared ones. Both answer to one protocol, `DuelRun`, so the app has one duel mode.
+
+| Screen | Match | Flow event |
+|---|---|---|
+| lobby | SYNC or later | `matchStarted` -> sync (starts the camera) |
+| sync | COUNTDOWN | `allSynced` with the count -> countdown |
+| sync | STANDOFF or LIVE, and this phone is aligned | `allSynced` without -> match |
+| results | COUNTDOWN, STANDOFF or LIVE | `allSynced` -> countdown or match (the host tapped Again) |
+| sync | LOBBY (the 60 s passed) | `backToLobby` |
+| match, dead, pause | this phone lost its alignment | `realign` -> sync |
+| match, dead | END; dead; back | as in §1B.4 |
+| any after joining | CLOSED | `hostLost` -> menu, with the reason |
+
+Leaving the app: a client loses its AR frame and its sockets, so it must scan again when it
+returns (its slot waits 30 s). The host leaving the app ends the match: its frame was the
+shared one. Pause is only a menu here; the match goes on.
+
+**Acceptance**
+
+- `Core`: every row of the two tables above has a test; the solver, fed 60 Hz samples with 0.3 degrees and 3 mm of noise, is within 0.5 degrees and 1 cm; with the noise doubled past the limits it does not accept.
+- Real sockets on 127.0.0.1, on Windows, Linux and macOS: 2 clients play a duel to 5; a refused join gets its reason; a stranger's datagram is dropped; killing one client's sockets mid-duel is followed by a rejoin with its score in <= 3 s.
+- `odhost` and a headless client in separate processes finish a duel on the laptop.
+- On the iPhone 12 (user): `docs/DEVICE_TEST.md` §9, one phone against `odhost`; §10, two phones.
 
 ---
 

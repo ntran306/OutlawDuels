@@ -4,8 +4,13 @@ import Foundation
 public enum ClientEvent: Sendable, Equatable {
     case joined(WelcomeMsg)
     case rejected(JoinRejectReason)
-    /// The host closed the connection.
+    /// The match is over for this phone: the host closed the connection, or three attempts to
+    /// reach it again failed (§10.4).
     case closed
+    /// No welcome within 5 s of `join` (§1B.9 "Cannot reach host").
+    case unreachable
+    /// Attempt 1, 2 or 3; `joined` follows when one works.
+    case reconnecting(Int)
     /// The first copy of each hit, on anyone.
     case hit(HitMsg)
     /// Someone else fired.
@@ -27,6 +32,19 @@ public final class MatchClient {
     public private(set) var players: [RosterEntry] = []
     public private(set) var isClosed = false
     public private(set) var lastHeardSec: Double?
+    /// When this player is back in the fight, on this device's clock; nil while it is not down.
+    public private(set) var respawnAtSec: Double?
+
+    /// The table of PLAN.md §10.7.
+    private enum Connection: Equatable {
+        case idle
+        case joining(untilSec: Double, redialSec: Double?)
+        case joined
+        case reconnecting(attempt: Int, nextSec: Double)
+        case closed
+    }
+    private var connection = Connection.idle
+    public var isReconnecting: Bool { if case .reconnecting = connection { true } else { false } }
 
     private struct Hold {
         var untilSec: Double
@@ -42,7 +60,8 @@ public final class MatchClient {
     private var dedupe: ReliableDedupe
     private var histories: [UInt8: PoseHistory] = [:]
     private var holds: [UInt8: Hold] = [:]
-    private var pose: (pose: Pose, tracking: TrackingQuality, isAiming: Bool)?
+    private var aiming: Set<UInt8> = []
+    private var pose: (pose: Pose, tracking: TrackingQuality, isAiming: Bool, epoch: UInt8)?
     private var nextPoseSec = -Double.infinity
     private var nextShotId: UInt16 = 0
 
@@ -60,13 +79,76 @@ public final class MatchClient {
         hello = HelloMsg(matchId: matchId, playerGuid: playerGuid, appBuild: appBuild, name: name)
         link = MessageLink(transport: transport)
         link.onMessage = { [weak self] _, message in self?.receive(message) }
-        link.onPeerClosed = { [weak self] _ in
-            self?.isClosed = true
-            self?.onEvent?(.closed)
+        link.onPeerClosed = { [weak self] _ in self?.hostClosed() }
+    }
+
+    public func join() {
+        connection = .joining(untilSec: time.nowSec + config.joinTimeoutSec, redialSec: nil)
+        link.send(.hello(hello), to: [hostPeer])
+    }
+
+    /// Leaves for good.
+    public func leave() {
+        connection = .closed
+        isClosed = true
+        link.disconnect(hostPeer)
+    }
+
+    // MARK: Connection (§10.7)
+
+    private func hostClosed() {
+        let now = time.nowSec
+        guard link.transport is any DialingTransport else { return close(.closed) }
+        switch connection {
+        case .joining(let until, _): connection = .joining(untilSec: until, redialSec: now + config.joinRedialSec)
+        case .joined: reconnect(attempt: 1, now)
+        case .idle, .reconnecting, .closed: break
         }
     }
 
-    public func join() { link.send(.hello(hello), to: [hostPeer]) }
+    private func close(_ event: ClientEvent) {
+        guard connection != .closed else { return }
+        connection = .closed
+        isClosed = true
+        onEvent?(event)
+    }
+
+    private func reconnect(attempt: Int, _ now: Double) {
+        guard attempt <= config.reconnectAttempts else {
+            link.disconnect(hostPeer)
+            return close(.closed)
+        }
+        connection = .reconnecting(attempt: attempt, nextSec: now + config.reconnectIntervalSec)
+        // The device may have slept, and so may the host's have.
+        clock.reset()
+        histories.removeAll()
+        dial()
+        onEvent?(.reconnecting(attempt))
+    }
+
+    private func dial() {
+        link.redial()
+        link.send(.hello(hello), to: [hostPeer])
+    }
+
+    private func updateConnection(_ now: Double) {
+        guard link.transport is any DialingTransport else { return }
+        switch connection {
+        case .joining(let until, let redial):
+            if now >= until {
+                link.disconnect(hostPeer)
+                close(.unreachable)
+            } else if let redial, now >= redial {
+                connection = .joining(untilSec: until, redialSec: nil)
+                dial()
+            }
+        case .joined:
+            if let heard = lastHeardSec, now - heard > config.hostSilentSec { reconnect(attempt: 1, now) }
+        case .reconnecting(let attempt, let next):
+            if now >= next { reconnect(attempt: attempt + 1, now) }
+        case .idle, .closed: break
+        }
+    }
 
     // MARK: State
 
@@ -76,7 +158,7 @@ public final class MatchClient {
 
     /// ALIVE or PROTECTED in STANDOFF or LIVE.
     public var mayShoot: Bool {
-        guard phase == .live || phase == .standoff, let me, me.team != .none else { return false }
+        guard phase == .live || phase == .standoff, !isClosed, !isReconnecting, let me, me.team != .none else { return false }
         return me.lifeState == .alive || me.lifeState == .protected
     }
 
@@ -101,12 +183,19 @@ public final class MatchClient {
         pose(of: id, atSec: atSec).map(config.headCentre)
     }
 
+    /// Their gun is up, by their newest pose.
+    public func isAiming(_ id: UInt8) -> Bool { aiming.contains(id) }
+
+    /// How fast another player's phone moves, m/s.
+    public func speed(of id: UInt8) -> Float? { histories[id]?.speedMs }
+
     // MARK: Sending
 
     /// Call every frame.
     public func tick() {
-        guard let playerId else { return }
         let now = time.nowSec
+        updateConnection(now)
+        guard let playerId, !isClosed, !isReconnecting else { return }
         if !sharesHostClock, let t0 = clock.poll(nowSec: now) {
             link.send(.clockPing(ClockPingMsg(playerId: playerId, t0: t0)), to: [hostPeer])
         }
@@ -114,13 +203,27 @@ public final class MatchClient {
         nextPoseSec = max(nextPoseSec + config.poseIntervalSec, now)
         link.send(.devicePose(DevicePoseMsg(
             playerId: playerId, serverTimeMs: ms, pose: pose.pose, tracking: pose.tracking, weapon: .fingerGun,
-            isAiming: pose.isAiming, alignmentEpoch: 0)), to: [hostPeer])
+            isAiming: pose.isAiming, alignmentEpoch: pose.epoch)), to: [hostPeer])
+    }
+
+    /// The lobby's vote for the 3-2-1 count (§10.2).
+    public func vote(wantsCount: Bool) {
+        guard let playerId else { return }
+        link.send(.lobbyVote(LobbyVoteMsg(playerId: playerId, wantsCount: wantsCount)), to: [hostPeer])
     }
 
     /// This phone's pose in the shared frame, as of now. The first one means "aligned" to the
     /// host. Keep calling it while tracking is lost, with that tracking quality.
-    public func setPose(_ pose: Pose, tracking: TrackingQuality = .normal, isAiming: Bool = false) {
-        self.pose = (pose, tracking, isAiming)
+    /// `epoch`: +1 on each accepted alignment (§1B.9).
+    public func setPose(_ pose: Pose, tracking: TrackingQuality = .normal, isAiming: Bool = false, epoch: UInt8 = 0) {
+        self.pose = (pose, tracking, isAiming, epoch)
+    }
+
+    /// The shared frame is lost. With `keepLast` the host still hears from this player, at the
+    /// last place it was, as untracked; without, it is not aligned at all any more.
+    public func losePose(keepLast: Bool) {
+        if keepLast { pose?.tracking = .none } else { pose = nil }
+        pose?.isAiming = false
     }
 
     /// One shot along `ray` (shared frame) as of `atSec` on this device's clock: tests every
@@ -152,9 +255,10 @@ public final class MatchClient {
         switch message {
         case .welcome(let m):
             playerId = m.playerId
+            connection = .joined
             onEvent?(.joined(m))
         case .joinReject(let m):
-            onEvent?(.rejected(m.reason))
+            close(.rejected(m.reason))
         case .roster(let m):
             players = m.players.map(held)
             let present = Set(players.map(\.playerId))
@@ -163,11 +267,23 @@ public final class MatchClient {
             let isNew = m.phase != matchState?.phase || m.phaseStartMs != matchState?.phaseStartMs
             matchState = m
             guard isNew else { return }
-            if m.phase == .countdown || m.phase == .standoff { holds.removeAll() }
+            if m.phase == .countdown || m.phase == .standoff {
+                holds.removeAll()
+                respawnAtSec = nil
+            }
             onEvent?(.phase(m))
         case .lifeState(let m):
             if m.state == .protected { holds[m.playerId] = nil }
             if m.state == .disconnected { histories[m.playerId] = nil }
+            if m.playerId == playerId {
+                let left = Double(m.durationMs) / 1000
+                switch m.state {
+                case .deadKillcam: respawnAtSec = time.nowSec + left + config.respawnWaitSec
+                case .respawning: respawnAtSec = time.nowSec + left
+                case .alive, .protected: respawnAtSec = nil
+                case .untracked, .disconnected: break
+                }
+            }
             update(m.playerId) {
                 $0.lifeState = m.state
                 $0.hp = m.hp
@@ -185,10 +301,11 @@ public final class MatchClient {
         case .poseBatch(let m):
             for pose in m.poses where pose.playerId != playerId {
                 histories[pose.playerId, default: PoseHistory(config: poseConfig)].add(pose)
+                if pose.isAiming { aiming.insert(pose.playerId) } else { aiming.remove(pose.playerId) }
             }
         case .clockPong(let m):
             clock.receive(m, nowSec: time.nowSec)
-        case .hello, .devicePose, .shot, .clockPing, .killcamClipHeader:
+        case .hello, .devicePose, .shot, .clockPing, .killcamClipHeader, .lobbyVote:
             break
         }
     }

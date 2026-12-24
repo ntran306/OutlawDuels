@@ -54,6 +54,8 @@ public struct PoseHistory: Sendable {
     }
 
     public var isEmpty: Bool { entries.isEmpty }
+    /// Metres per second at the newest pose, filtered.
+    public var speedMs: Float? { entries.last?.velocity.length }
     /// Server time of the newest pose.
     public var newestMs: UInt32? { entries.isEmpty ? nil : lastWireMs }
 

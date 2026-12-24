@@ -99,7 +99,7 @@ public final class BotPlayer {
     /// The arm is up: a shot is coming.
     public var isAiming: Bool { if case .raise = gun { true } else { false } }
 
-    private let path: BotPath
+    private var path: BotPath
     private let time: any TimeSource
     private let tuning: Tuning
     private var rng: SplitMix64
@@ -117,6 +117,13 @@ public final class BotPlayer {
         rng = SplitMix64(seed: seed)
         rounds = max(1, tuning.gunMagSize)
         lastTickSec = time.nowSec
+        pose = Pose(position: path.position(afterM: 0), rotation: .looking(along: facing))
+    }
+
+    /// Puts it somewhere else, looking along `facing`.
+    public func place(on path: BotPath, facing: Vec3) {
+        self.path = path
+        walkedM = 0
         pose = Pose(position: path.position(afterM: 0), rotation: .looking(along: facing))
     }
 
