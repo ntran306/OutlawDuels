@@ -55,19 +55,21 @@ private final class Inbox {
     @Test func aLongStreamArrivesWholeAndInOrder() throws {
         let host = try SocketTransport(hostingOn: 41_110)
         let client = SocketTransport(joining: home, port: 41_110)
-        let atHost = Inbox()
+        let atHost = Inbox(), atClient = Inbox()
         atHost.listen(to: host)
+        atClient.listen(to: client)
         var sent = 0
         let ok = wait({
-            // 200 kB in frames of 1 kB, more than the system's buffers take at once.
-            if sent < 200 {
+            // 200 kB in frames of 1 kB, 50 at once: more than the system's buffers take, and
+            // few enough turns for a busy machine, whose short sleeps are long.
+            for _ in 0..<50 where sent < 200 {
                 client.send([0xE8, 0x03] + [UInt8](repeating: UInt8(sent), count: 1000), to: hostPeer, reliable: true)
                 sent += 1
             }
             client.poll()
             host.poll()
         }) { atHost.frames.count == 200 }
-        #expect(ok)
+        #expect(ok, "\(atHost.frames.count) of \(sent) arrived, closed at the client: \(atClient.closed)")
         #expect(atHost.frames.enumerated().allSatisfy { $1.frame.count == 1002 && $1.frame[2] == UInt8($0) })
     }
 

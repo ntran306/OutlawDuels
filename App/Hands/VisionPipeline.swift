@@ -12,6 +12,13 @@ enum CoreBridging {
             position: Vec3(p.x, p.y, p.z),
             rotation: Quat(x: q.imag.x, y: q.imag.y, z: q.imag.z, w: q.real))
     }
+
+    static func camera(_ camera: ARCamera) -> CameraInfo {
+        let k = camera.intrinsics
+        return CameraInfo(
+            fx: Double(k.columns.0.x), fy: Double(k.columns.1.y), cx: Double(k.columns.2.x), cy: Double(k.columns.2.y),
+            width: Int(camera.imageResolution.width), height: Int(camera.imageResolution.height))
+    }
 }
 
 /// A camera frame's pixels, handed from the AR callback to a worker queue.
@@ -179,10 +186,7 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         let time = frame.timestamp
         let pose = CoreBridging.pose(frame.camera.transform)
         let box = PixelBufferBox(buffer: frame.capturedImage)
-        let k = frame.camera.intrinsics
-        let camera = CameraInfo(
-            fx: Double(k.columns.0.x), fy: Double(k.columns.1.y), cx: Double(k.columns.2.x), cy: Double(k.columns.2.y),
-            width: Int(frame.camera.imageResolution.width), height: Int(frame.camera.imageResolution.height))
+        let camera = CoreBridging.camera(frame.camera)
         let track: Int
         switch frame.camera.trackingState {
         case .notAvailable: track = 0

@@ -25,6 +25,8 @@ struct MatchView: View {
     /// The hit whose bullseye stamp is showing; at most one at a time.
     @State private var stampId: Int?
     @State private var stampText = "BULLSEYE"
+    /// Where the last shot was that a wall stopped, while its word shows.
+    @State private var coverTag: HitFx?
 
     private var isDuel: Bool { model.game != .practiceRange }
     private var isWaiting: Bool { isDuel ? duel.waiting : range.waiting }
@@ -138,6 +140,7 @@ struct MatchView: View {
                     // In a duel there is someone to do the shooting, and recording would get in the way.
                     if !isDuel {
                         recorderControls
+                        CoverTestControls(test: model.coverTest)
                         Button("HIT ME") { vitals.takeGunHit() }
                             .buttonStyle(ThemeButtonStyle(kind: .secondary))
                             .frame(width: 120)
@@ -145,6 +148,7 @@ struct MatchView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(trackingLine)
                         Text(measuresLine)
+                        if isDuel, !duel.opponentIsBot { Text("cover \(duel.cover?.label ?? "not checked")") }
                     }
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Theme.hudWhite)
@@ -170,6 +174,9 @@ struct MatchView: View {
         }
         .onChange(of: duel.hitCount) { _, count in
             addHit(HitFx(id: count, point: gun.lastShotAim, points: 0, bull: false))
+        }
+        .onChange(of: duel.coverCount) { _, count in
+            showCover(HitFx(id: count, point: gun.lastShotAim, points: 0, bull: false))
         }
         .onChange(of: duel.killCount) { _, count in
             stamp(duel.opponentIsBot ? "BOT DOWN" : "GOT 'EM", id: count)
@@ -236,6 +243,15 @@ struct MatchView: View {
         Task {
             try? await Task.sleep(nanoseconds: 700_000_000)
             hits.removeAll { $0.id == fx.id }
+        }
+    }
+
+    /// The aim was right, but there is a wall in between.
+    private func showCover(_ fx: HitFx) {
+        coverTag = fx
+        Task {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if coverTag?.id == fx.id { coverTag = nil }
         }
     }
 
@@ -325,6 +341,16 @@ struct MatchView: View {
                             .position(point(fx.point, w, h))
                             .offset(y: -30)
                     }
+                }
+
+                if let coverTag {
+                    Text("COVER")
+                        .font(Theme.caption)
+                        .tracking(13 * 0.20)
+                        .foregroundStyle(Theme.hudWhite)
+                        .hudShadow()
+                        .position(point(coverTag.point, w, h))
+                        .offset(y: -30)
                 }
 
                 // Reticle at the smoothed fingertip; the sun ring closes as the thumb drops.

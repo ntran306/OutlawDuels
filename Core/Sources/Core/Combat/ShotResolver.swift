@@ -63,6 +63,8 @@ public struct ShotResult: Sendable, Equatable {
     /// For a disc: distance from its centre over its radius, 0...1. Otherwise 0.
     /// Added 2026-11-26 for range scoring.
     public var offsetFraction: Float
+    /// The player this shot would have hit but for the wall in between (§8.1); 255 = none.
+    public var coveredId: UInt8 = 255
 }
 
 public struct ShotLimits: Sendable, Equatable {
@@ -78,12 +80,16 @@ public struct ShotLimits: Sendable, Equatable {
 
 /// §1B.3: the nearest disc or sphere the ray passes through; else the surface; else the
 /// ray's end at `maxRangeM`. Ties go to the nearer `t`.
+///
+/// `covered`: spheres behind a wall (§8.1). They cannot be hit; a shot that only reaches one
+/// of them ends at the surface in front of it or, when that is unknown, half-way.
 public func resolveShot(
     ray: Ray, discs: [TargetDisc] = [], spheres: [TargetSphere] = [], surface: SurfaceHit? = nil,
-    limits: ShotLimits = ShotLimits()
+    covered: Set<UInt8> = [], limits: ShotLimits = ShotLimits()
 ) -> ShotResult {
     let muzzle = ray.point(at: limits.muzzleDistM)
     var best: ShotResult?
+    var wall: (id: UInt8, beforeM: Float)?
 
     for disc in discs {
         guard let hit = HitMath.rayDisc(
@@ -99,6 +105,10 @@ public func resolveShot(
         guard let t = HitMath.raySphere(
             ray, centre: sphere.centre, radius: sphere.radius, minT: limits.minRangeM, maxT: limits.maxRangeM)
         else { continue }
+        if covered.contains(sphere.id) {
+            if wall == nil || t < wall!.beforeM { wall = (sphere.id, t) }
+            continue
+        }
         if let current = best, current.rangeM <= t { continue }
         let impact = ray.point(at: t)
         best = ShotResult(
@@ -107,6 +117,13 @@ public func resolveShot(
     }
     if let best { return best }
 
+    if let wall {
+        let isInFront = surface.map { $0.rangeM < wall.beforeM } ?? false
+        let range = isInFront ? surface!.rangeM : wall.beforeM / 2
+        return ShotResult(
+            ray: ray, muzzle: muzzle, impact: ray.point(at: range), impactNormal: isInFront ? surface!.normal.normalized : -ray.direction,
+            kind: .surface, rangeM: range, targetId: 255, offsetFraction: 0, coveredId: wall.id)
+    }
     if let surface, surface.rangeM >= limits.minRangeM, surface.rangeM <= limits.maxRangeM {
         return ShotResult(
             ray: ray, muzzle: muzzle, impact: surface.point, impactNormal: surface.normal.normalized,

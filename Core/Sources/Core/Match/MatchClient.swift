@@ -229,21 +229,26 @@ public final class MatchClient {
     /// One shot along `ray` (shared frame) as of `atSec` on this device's clock: tests every
     /// living enemy's head sphere where it was then (§8 condition 1) and tells the host.
     /// Returns nil, and sends nothing, when this player may not shoot.
+    /// `cover`: what the camera says about an enemy (§8.1); nil = nothing is known.
     @discardableResult
-    public func shoot(_ ray: Ray, atSec: Double, surface: SurfaceHit? = nil) -> ShotResult? {
+    public func shoot(_ ray: Ray, atSec: Double, surface: SurfaceHit? = nil, cover: (UInt8) -> CoverReading? = { _ in nil }) -> ShotResult? {
         guard mayShoot, let playerId, let ms = serverTimeMs(atSec) else { return nil }
         let spheres = livingEnemies.compactMap { enemy in
             headCentre(of: enemy.playerId, atSec: atSec).map {
                 TargetSphere(id: enemy.playerId, centre: $0, radius: config.hitSphereRadiusM)
             }
         }
-        let result = resolveShot(ray: ray, spheres: spheres, surface: surface, limits: config.shotLimits)
+        var readings: [UInt8: CoverReading] = [:]
+        for sphere in spheres { readings[sphere.id] = cover(sphere.id) }
+        let covered = Set(readings.filter { $0.value.cover != .seen }.keys)
+        let result = resolveShot(ray: ray, spheres: spheres, surface: surface, covered: covered, limits: config.shotLimits)
         let target = result.kind == .player ? result.targetId : noPlayer
         let miss = spheres.first { $0.id == target }.map { ($0.centre - result.impact).length } ?? 0
+        let share = readings[target == noPlayer ? result.coveredId : target]?.fraction
         link.send(.shot(ShotMsg(
             shotId: nextShotId, shooterId: playerId, weapon: .fingerGun, serverTimeMs: ms,
             origin: ray.origin, direction: ray.direction, power: 1, claimedTargetId: target,
-            rangeM: result.rangeM, missDistanceM: miss, maskFraction: 255)), to: [hostPeer])
+            rangeM: result.rangeM, missDistanceM: miss, maskFraction: share.map { UInt8(min(254, max(0, $0 * 254))) } ?? 255)), to: [hostPeer])
         nextShotId &+= 1
         return result
     }

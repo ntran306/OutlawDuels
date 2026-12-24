@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     let range: PracticeRangeMode
     /// The duel against the bot (PLAN.md §1B.4) or another phone (§10.7).
     let duel: DuelMode
+    /// Tries the wall check with one phone (PLAN.md §8.1).
+    let coverTest: CoverTest
 
     // What is on screen.
     @Published private(set) var screen: Screen = .launch
@@ -106,6 +108,7 @@ final class AppModel: ObservableObject {
         range = PracticeRangeMode(holder: arHolder, audio: audioPlayer, tuning: { devClient.tuning })
         duel = DuelMode(
             holder: arHolder, audio: audioPlayer, gun: gun, vitals: vitals, tuning: { devClient.tuning })
+        coverTest = CoverTest(holder: arHolder, gun: gun, tuning: { devClient.tuning })
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
         practiceCount = useCount
         _ = flow.handle(.setUseCount(useCount))
@@ -120,7 +123,9 @@ final class AppModel: ObservableObject {
         gun.onShotFired = { [weak self] aim, ray, aimedAt in
             guard let self else { return }
             switch self.game {
-            case .practiceRange: self.range.handleShot(aim: aim, ray: ray)
+            case .practiceRange:
+                self.range.handleShot(aim: aim, ray: ray)
+                self.coverTest.pulled(aimedAtSec: aimedAt)
             case .botDuel, .friendDuel: self.duel.handleShot(aim: aim, ray: ray, aimedAtSec: aimedAt)
             }
         }
@@ -271,7 +276,9 @@ final class AppModel: ObservableObject {
         case (.pause, .match): range.resume()
         case (_, .match): range.beginRound()
         case (.match, .pause): range.pause()
-        case (_, .menu): range.endRound()
+        case (_, .menu):
+            range.endRound()
+            coverTest.stop()
         default: break
         }
     }

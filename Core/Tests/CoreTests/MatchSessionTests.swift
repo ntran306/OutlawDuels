@@ -247,6 +247,41 @@ private final class Room {
         #expect(room.guest.flowEvent(on: .match) == .hostLost)
     }
 
+    /// The guest's camera, upright, seeing one person at the host's place or a wall instead.
+    private func picture(of room: Room, wall: Bool) -> PeopleView {
+        let eye = room.truth.inverse.apply(room.guestPose)
+        let camera = Pose(position: eye.position, rotation: eye.rotation * .axisAngle(Vec3(0, 0, 1), -.pi / 2))
+        return PeopleView(
+            camera: CameraInfo(fx: 930, fy: 930, cx: 640, cy: 360, width: 1280, height: 720), pose: camera,
+            timeSec: room.guestTime.nowSec, width: 256, height: 144, personDepthM: { _, _ in wall ? nil : 3 })
+    }
+
+    @Test func aWallStopsTheShot() throws {
+        let room = Room()
+        room.start()
+        #expect(room.guest.wantsPeople)
+        #expect(room.guest.opponentCover == nil)
+        // Nobody can be seen where the host is.
+        for _ in 0..<12 {
+            room.run(1.0 / 60)
+            room.guest.look(at: picture(of: room, wall: true))
+        }
+        #expect(room.guest.opponentCover?.cover == .hidden)
+        let blocked = try #require(room.guestShootsHost())
+        #expect(blocked.kind == .surface && blocked.coveredId == 0 && blocked.rangeM < 2)
+        room.run(0.3)
+        #expect(room.host.me.me?.hp == 100 && room.guest.hits == 0 && room.guest.shots == 1)
+
+        // Steps out: the next frame is enough.
+        room.guest.look(at: picture(of: room, wall: false))
+        #expect(room.guestShootsHost()?.kind == .player)
+        room.run(0.3)
+        #expect((room.host.me.me?.hp ?? 100) < 100)
+        // Without people data the check stands aside.
+        room.run(1)
+        #expect(room.guestShootsHost()?.kind == .player)
+    }
+
     @Test func aHostThatLeavesSaysSo() {
         let room = Room()
         room.start()

@@ -68,7 +68,13 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   kept. The shared frame is the host phone's AR frame, so the host leaving the app ends the
   match. `python tools/bot_host.py` hosts a bot on the laptop: the way to test the network
   with one iPhone (`docs/DEVICE_TEST.md` §9). `App/Modes/DuelMode.swift` runs both kinds of duel
-  through the `DuelRun` protocol. **Shots pass through walls** until §8 conditions 2–3 are built.
+  through the `DuelRun` protocol.
+- Wall check (2026-12-24, `PLAN.md` §8.1, not run on a device (U)): between phones a shot only
+  hits a person the camera can see, judged from ARKit's people and depth maps by the visible
+  area in m² (`Core/Combat/CoverCheck.swift`, `App/Tracking/PeopleMask.swift`), not by the
+  plan's first 30 % rule, which the shooter's own hand would have broken. Switch:
+  `Tuning.coverCheck`. COVER TEST in the Practice Range's debug controls tries it with one
+  phone and a bystander (`docs/DEVICE_TEST.md` §11). Bots are never checked.
 - CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
   scarce (jobs were cancelled after 15 min of waiting).
   GitHub drops its Intel Mac runners in 2027 (notice in the 2026-12-24 run), so this must

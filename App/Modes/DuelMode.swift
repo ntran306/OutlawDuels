@@ -37,6 +37,10 @@ final class DuelMode: NSObject, ObservableObject {
     // Running numbers; a change draws the hit marker or the stamp. Never set back.
     @Published private(set) var hitCount = 0
     @Published private(set) var killCount = 0
+    /// Shots a wall stopped (§8.1).
+    @Published private(set) var coverCount = 0
+    /// What the camera says about the opponent now, for the debug readout; nil = not checked.
+    @Published private(set) var cover: Cover?
     // For the results screen.
     @Published private(set) var won = false
     @Published private(set) var isDraw = false
@@ -76,6 +80,7 @@ final class DuelMode: NSObject, ObservableObject {
     private let vitals: PlayerVitals
     private let tuning: @MainActor () -> Tuning
     private let marker = MarkerTracker()
+    private let people = PeopleMask()
     private var run: (any DuelRun)?
     private var link: CADisplayLink?
     private var theyWereAiming = false
@@ -90,6 +95,7 @@ final class DuelMode: NSObject, ObservableObject {
     /// The last match's sockets, which still have something to say.
     private var closing: SocketTransport?
     private var lastLookSec = 0.0
+    private var lastPeopleSec = 0.0
     private var markerWantedSec: Double?
 
     // The opponent in the room.
@@ -203,6 +209,8 @@ final class DuelMode: NSObject, ObservableObject {
         isAligned = false
         markerIsWanted = false
         markerWantedSec = nil
+        cover = nil
+        if let view = holder.view { people.set(false, in: view.session) }
         scan = Scan()
         clearScene()
     }
@@ -295,6 +303,15 @@ final class DuelMode: NSObject, ObservableObject {
         }
     }
 
+    /// Who can be seen, for the wall check (§8.1). After the session has heard this frame's news.
+    private func lookForPeople(_ session: MatchSession, _ view: ARView, _ frame: ARFrame) {
+        let wanted = session.wantsPeople
+        people.set(wanted, in: view.session)
+        guard wanted, frame.timestamp != lastPeopleSec else { return }
+        lastPeopleSec = frame.timestamp
+        people.read(frame) { session.look(at: $0) }
+    }
+
     // MARK: Every frame
 
     @objc private func frame(_ sender: CADisplayLink) {
@@ -307,6 +324,7 @@ final class DuelMode: NSObject, ObservableObject {
         if let view, let frame, let pose {
             if let session { look(for: session, view, frame, pose) }
             run.tick(pose: pose, tracking: Self.quality(frame.camera.trackingState), isAiming: gun.gunState == .cocked)
+            if let session { lookForPeople(session, view, frame) }
             draw(run, in: view, from: pose)
         } else {
             session?.tick()
@@ -401,6 +419,7 @@ final class DuelMode: NSObject, ObservableObject {
         change(players, to: me.players) { players = $0 }
         change(myId, to: me.playerId) { myId = $0 }
         change(isReconnecting, to: me.isReconnecting) { isReconnecting = $0 }
+        change(cover, to: session.opponentCover?.cover) { cover = $0 }
         change(isAligned, to: session.toShared != nil) { isAligned = $0 }
         let progress = (session.solver.progress * 20).rounded() / 20
         change(scan, to: Scan(progress: progress, problem: session.solver.problem)) { scan = $0 }
@@ -428,7 +447,7 @@ final class DuelMode: NSObject, ObservableObject {
     /// The marker and the sound do not wait for the host.
     func handleShot(aim: Vec2, ray roomRay: Ray?, aimedAtSec: Double) {
         guard let run, let ray = roomRay ?? holder.view?.ray(throughViewport: aim),
-              let result = run.shoot(ray, atUptimeSec: aimedAtSec, surface: nil)
+              let result = run.shoot(ray, atUptimeSec: aimedAtSec, surface: wall(along: ray))
         else { return }
         if result.kind == .player {
             hitCount += 1
@@ -436,10 +455,29 @@ final class DuelMode: NSObject, ObservableObject {
         } else {
             audio.play(.ricochet)
         }
+        let isCovered = result.coveredId != 255
+        if isCovered { coverCount += 1 }
+        let reading = session?.opponentCover
         Log.event("duel_shot", [
             "hit": result.kind == .player ? 1 : 0, "range": Double(result.rangeM),
             "ageMs": (ProcessInfo.processInfo.systemUptime - aimedAtSec) * 1000,
+            "covered": isCovered ? 1 : 0, "cover": reading.map { Double($0.cover.rawValue) } ?? -1,
+            "area": reading?.seenAreaM2 ?? -1, "personM": reading?.personDepthM ?? -1,
         ])
+    }
+
+    /// The real surface along the shot, asked for only when a wall may stop it: that is where
+    /// the tracer ends. ARKit guesses it without LiDAR, so it never decides a hit.
+    private func wall(along ray: Ray) -> SurfaceHit? {
+        guard let cover = session?.opponentCover?.cover, cover != .seen, let view = holder.view else { return nil }
+        let query = ARRaycastQuery(
+            origin: CoreBridging.simd(ray.origin), direction: CoreBridging.simd(ray.direction),
+            allowing: .estimatedPlane, alignment: .any)
+        guard let hit = view.session.raycast(query).first else { return nil }
+        let m = hit.worldTransform
+        let point = Vec3(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+        return SurfaceHit(
+            point: point, normal: Vec3(m.columns.1.x, m.columns.1.y, m.columns.1.z), rangeM: (point - ray.origin).length)
     }
 
     private func handle(_ event: ClientEvent) {

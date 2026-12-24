@@ -316,7 +316,7 @@ public func resolveShot(ray: Ray, targets: [TargetSphere], surface: SurfaceHit?,
 | 3 | If none: `impact = origin + direction * TRACER_MAX_M`, `kind = .none`. |
 | Muzzle | `muzzle = origin + direction * muzzleDistM`; `muzzleDistM` = human depth at the fingertip pixel when people segmentation is on, clamped to 0.20–0.80 m, otherwise `MUZZLE_DIST_M`. |
 
-Targets are not hidden by real surfaces in v1: the surface estimate on a non-LiDAR phone is
+Bots and range targets are not hidden by real surfaces in v1 (people are, by the camera's people maps, §8.1): the surface estimate on a non-LiDAR phone is
 too coarse to trust for that.
 
 | Constant | Value | |
@@ -425,7 +425,7 @@ methods: on-screen marker (§6), printed marker, and collaborative session (§1A
 | AR session | `ARWorldTrackingConfiguration`; the 1280x720 at 60 fps entry of `supportedVideoFormats` (U: present on iPhone 12); `planeDetection = []`; `environmentTexturing = .none`; `isLightEstimationEnabled = false` | Smaller camera frames cut processing and heat. Nothing in the game uses lighting or reflections. |
 | Rendering | `ARView.renderOptions = [.disableMotionBlur, .disableDepthOfField, .disableHDR, .disableGroundingShadows, .disableFaceMesh, .disablePersonOcclusion, .disableCameraGrain, .disableAREnvironmentLighting]`; unlit materials; pooled entities | The scene is a handful of overlays on the camera picture. |
 | Hand tracking | One hand; every 2nd camera frame (30 Hz); 480x360 input (T); if the previous result has not returned, skip the frame, never queue | Queued frames add latency without adding information. |
-| People segmentation | `frameSemantics = .personSegmentationWithDepth` only while `MatchPhase == .live` with at least one human enemy | §1B.1 #10 |
+| People segmentation | `frameSemantics = .personSegmentationWithDepth` only during a round (COUNTDOWN, STANDOFF, LIVE; the count gives it time to start) with at least one human enemy, §8.1 | §1B.1 #10 |
 | Filters | 2-state Kalman per axis; a few dozen arithmetic operations per update | Already negligible; no optimisation needed. |
 | Network | Fixed-size binary messages (§12), 28-byte poses at 20 Hz, reused buffers, no JSON on the wire | |
 | Audio | One `AVAudioEngine`; buffers decoded once at launch; one `AVAudioPlayerNode` per sound family | No decoding during play. |
@@ -1139,6 +1139,40 @@ or bystander well short of the target's range no longer counts.
 All three true = hit. If several enemies pass, the smallest `t` wins. Teammates are never
 tested (no friendly fire). Practice Range targets skip condition 3.
 
+**8.1 The check as built (2026-12-24; replaces the fraction rule and the retry above)**
+
+Calculated for a fingertip on the head and the hand 0.5 m from the lens: at 5 m the hand hides
+65 % of `G`, and of what is left a fully visible person fills only 19 %, so `fraction >= 0.30`
+would refuse good shots; a head looking over a wall gives 5 %. A person behind a wall gives 0
+pixels however large the hand is. So the measure is the **area of the person that is seen**, in
+square metres at the target's distance, which does not depend on the hand.
+
+| Item | Rule |
+|---|---|
+| Seen area | `count(target) * (z / fx) * (z / fy)`, `z` = the target's depth along the camera axis, `fx`, `fy` in stencil pixels |
+| SEEN | seen area >= `coverMinAreaM2` 0.005 (T), a sixth of a head, and `count(target) >= coverMinPixels` 4 (T) |
+| OBSCURED | not SEEN, and `visible < obscuredMinFraction` 0.20 of `count(G)`: the hand hides nearly everything |
+| HIDDEN | otherwise, also when the target is outside the camera picture |
+| `target` depth | ARKit's depth is along the camera axis, so it is compared with `z`, not with the range |
+| When | On every camera frame with people data, for every living human enemy, with that frame's own camera pose and time. Nothing waits for a retry, so a shot keeps its latency |
+| A shot | takes the frames from `coverWindowMs` 150 (T) before the moment it was aimed until now. Any SEEN: may hit. Else any frame at all: blocked. No frame in that time (no people data): not checked, may hit, logged |
+| Blocked shot | A miss for the host. Its tracer ends at the ARKit raycast's surface when that is nearer than the target, else half-way. The shooter sees "COVER" |
+| Runs | `personSegmentationWithDepth` in COUNTDOWN, STANDOFF and LIVE, against a human, once this phone is aligned; `Tuning.coverCheck` false turns it off from the next match |
+| Not built | The silhouette fallback for a missing depth map (ARKit delivers both together on every phone with an A12 or newer); condition 2 as a test of its own (outside the picture = HIDDEN) |
+| `ShotMsg.maskFraction` | `count(target) / visible` of the best frame, for the log; 255 when not checked |
+| Bots | Never checked: they are not in the camera picture |
+
+`Core/Combat/CoverCheck.swift` has the rule and the history (`CoverCheck`, `CoverLog`),
+`App/Tracking/PeopleMask.swift` reads the two pixel buffers.
+
+**F3 with one iPhone:** in the Practice Range with the Debug readout on, COVER TEST puts an
+imaginary opponent at 2, 3, 5 or 8 m on the aim line and shows the verdict live. Any person
+standing there, without a phone, is the target. `docs/DEVICE_TEST.md` §11.
+
+Acceptance in `Core` (rendered pictures with a person, a hand at 0.5 m and a wall): open at 2, 5
+and 8 m = SEEN with the head up to 0.15 m off its reported place; head only over a wall at 2 and
+5 m = SEEN; behind a wall at 2, 5, 8 m = never SEEN; a bystander 2 m nearer = not SEEN.
+
 Known limits, accepted for v1: the shooter decides, so it is cheatable; a person standing
 in the line within the depth tolerance of the target still counts as the target being visible.
 
@@ -1399,7 +1433,7 @@ attempts of §10.4 (they need a transport that can dial again) and §8 condition
 ### 10.7 Phone to phone: sockets, room sync, reconnect (built 2026-12-24)
 
 First part of Phase 3b: two phones, or one phone and the laptop, play a whole duel over
-Wi-Fi. Not in this part: §8 conditions 2 and 3 (**shots pass through walls until then**),
+Wi-Fi. Not in this part: the wall check of §8 conditions 2 and 3 (built right after, §8.1),
 camera-based correction (§1B.7), more than 2 players in the app, the killcam.
 
 **Changes to earlier sections**
@@ -1487,7 +1521,7 @@ shared one. Pause is only a menu here; the match goes on.
 | Off by a bit | A client can open the menu and tap SCAN THE HOST AGAIN |
 | Clock on Windows | `SystemTime` uses `SuspendingClock` there: `systemUptime` moves in steps of about 16 ms |
 
-Known limits: shots pass through walls (§8 conditions 2 and 3 are not built); 2 players; marker
+Known limits: 2 players; marker
 offsets are measured for the iPhone 12 only and by drawing, not on the device (U); a call or
 leaving the app on the host's phone ends the match.
 
@@ -1915,7 +1949,8 @@ and player detection) was built before the recorder.
 | Bot, match and life rules (rest of Phase 3a) | Built 2026-12-24, 282 tests in `Core` in all: `LifeStateMachine`, `MatchStateMachine`, `PoseHistory`, `MatchClient` (§10.6), `ShotFxMsg`, `PoseBatchMsg` at 20 Hz, the host's check of the hit ray, the "client silent" rule, `BotPlayer` and `BotDirector` (§1B.4). A test plays ten bots to a finished team deathmatch over a lossy network. **Moved to 3b**, where the second phone needs them: `SyncPoseMsg`, `LobbyVoteMsg`, the client's reconnect attempts, §8 conditions 2–3, the 20 m pose sanity check. `KillcamChunkMsg` waits for Phase 5 |
 | Bot duel in the app | Built 2026-12-24: menu "DUEL THE BOT", `BotDuelMode`, `DuelScene`, HUD, dead and result screens (`docs/GUI.md` §5.3). A shot counts where the bot was when it was aimed (`GunSnapshot.shotAimSec`). Not run on a device (`docs/DEVICE_TEST.md` §5b) |
 | Phone to phone, first part of Phase 3b (§10.7) | Built 2026-12-24, 314 tests in all on Linux and under Xcode's Swift, those of `CoreSockets` over real sockets: `SocketTransport`, `MatchSession`, room sync by marker, reconnect, lobby votes, lobby and sync screens, `odhost` with a bot on the laptop. Two separate programs played a duel to 5 on the laptop. Not run on a device (`docs/DEVICE_TEST.md` §9 needs one phone, §10 two) |
-| Rest of Phase 3b | §8 conditions 2–3 (**shots pass through walls until then**), the 20 m pose check, F1 and F3 measurements, printed marker |
+| Wall check (§8.1, conditions 2–3) | Built 2026-12-24: `CoverCheck` and `CoverLog` in `Core` with rendered test pictures, `PeopleMask` and COVER TEST in the app. Not run on a device: what ARKit's people and depth maps look like with a hand at the lens is (U) until F3 (`docs/DEVICE_TEST.md` §11, one phone and a bystander) |
+| Rest of Phase 3b | The 20 m pose check, F1 and F3 measurements, printed marker |
 | 0f, 0g | Not started |
 
 Order from here (each step only after the one before it):

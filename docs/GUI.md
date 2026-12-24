@@ -177,6 +177,7 @@ As §5.3, with these differences.
 | Opponent | A disc in their colour, 0.12 m across with a `night` rim, 0.30 m above their phone, always facing this phone (`PLAN.md` §1B.8); grey while their tracking is lost, blinking at 5 Hz while protected, gone while they are down |
 | Their shot | The same streak, from their phone, in their colour |
 | They are hit, beaten | Disc `cream` for 70 ms; "GOT 'EM" stamp and `bull` |
+| A wall stopped the shot (`PLAN.md` §8.1) | "COVER" in `hudWhite` caption 30 pt above the aimed point for 0.6 s, with `ricochet`; no hit marker |
 | HUD | "YOU 2 – 1 THEM"; "◀ THEM", "THEM ▶"; the own disc in the own colour |
 | Connection | "LOST THE HOST — CONNECTING AGAIN…" in a pill 150 pt above the bottom |
 | The other phone lost the room for 3 s | The host is offered SHOW THEM THE MARKER (secondary, same place); it covers the screen with the marker until a tap or until they are back |

@@ -178,13 +178,15 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var headBackOffsetM: Double = 0.15
     public var minRangeM: Double = 1.0
     public var maxRangeM: Double = 30
-    public var maskMinFraction: Double = 0.30
-    public var maskMinRadiusPx: Double = 3
+    /// The wall check against people (§8.1).
+    public var coverCheck: Bool = true
+    public var coverMinAreaM2: Double = 0.005
+    public var coverMinPixels: Int = 4
+    public var coverWindowMs: Double = 150
     public var ownHandMaxM: Double = 1.0
     public var depthTolMinM: Double = 0.75
     public var depthTolFrac: Double = 0.25
     public var obscuredMinFraction: Double = 0.20
-    public var obscuredRetryFrames: Int = 3
 
     // §10.2 match flow; §17 Phase 3 duel
     public var tdmTimeLimitS: Double = 300

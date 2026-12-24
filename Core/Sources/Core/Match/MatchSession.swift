@@ -18,6 +18,8 @@ public final class MatchSession: DuelRun {
     private let network: any PolledTransport
     private let localNet: LoopbackNetwork?
     private var epoch: UInt8 = 0
+    private let coverCheck: CoverCheck
+    private var coverLog = CoverLog()
 
     /// Player 0 is whoever hosts: it joins before the network is first asked.
     private static let markerHolder: UInt8 = 0
@@ -36,6 +38,7 @@ public final class MatchSession: DuelRun {
             transport: local.connect(), time: time, matchId: matchId, playerGuid: playerGuid, name: name,
             appBuild: appBuild, sharesHostClock: true, tuning: t)
         solver = AlignmentSolver(config: AlignmentConfig(tuning: t))
+        coverCheck = CoverCheck(tuning: t)
         toShared = .identity
         listen()
         me.join()
@@ -53,6 +56,7 @@ public final class MatchSession: DuelRun {
         me = MatchClient(
             transport: network, time: time, matchId: matchId, playerGuid: playerGuid, name: name, appBuild: appBuild, tuning: t)
         solver = AlignmentSolver(config: AlignmentConfig(tuning: t))
+        coverCheck = CoverCheck(tuning: t)
         listen()
         me.join()
     }
@@ -127,6 +131,7 @@ public final class MatchSession: DuelRun {
 
     private func accept(_ alignment: FrameAlignment) {
         toShared = alignment
+        coverLog.reset()
         epoch = (epoch + 1) & 0b111
         solver.reset()
     }
@@ -143,6 +148,35 @@ public final class MatchSession: DuelRun {
         me.losePose(keepLast: host == nil && me.phase != .lobby)
     }
 
+    // MARK: Cover (§8.1)
+
+    /// The enemies the camera can see: people, not bots.
+    private var people: [RosterEntry] {
+        guard let mine = me.me else { return [] }
+        return me.players.filter { !$0.isBot && $0.playerId != mine.playerId && $0.team != mine.team && $0.lifeState != .disconnected }
+    }
+
+    /// Whether `look(at:)` should be fed now. Finding people is the camera's costliest job.
+    public var wantsPeople: Bool {
+        let isRound = me.phase == .countdown || me.phase == .standoff || me.phase == .live
+        return tuning.coverCheck && isRound && toShared != nil && !people.isEmpty
+    }
+
+    /// The people of one camera frame. Call for each while `wantsPeople`.
+    public func look(at view: PeopleView) {
+        guard let back = toShared?.inverse else { return }
+        for enemy in people {
+            guard let head = me.headCentre(of: enemy.playerId, atSec: view.timeSec) else { continue }
+            coverLog.add(coverCheck.read(head: back.apply(head), in: view), for: enemy.playerId, atSec: view.timeSec)
+        }
+    }
+
+    /// The camera's word on the opponent over the last 150 ms; nil = unknown.
+    public var opponentCover: CoverReading? {
+        guard wantsPeople, let id = opponentId else { return nil }
+        return coverLog.best(for: id, sinceSec: clock.nowSec - tuning.coverWindowMs / 1000)
+    }
+
     // MARK: `DuelRun`
 
     public var opponentId: UInt8? { me.players.first { $0.playerId != me.playerId }?.playerId }
@@ -155,7 +189,11 @@ public final class MatchSession: DuelRun {
     public func shoot(_ ray: Ray, atUptimeSec sec: Double, surface: SurfaceHit? = nil) -> ShotResult? {
         guard let toShared else { return nil }
         let shared = surface.map { SurfaceHit(point: toShared.apply($0.point), normal: toShared.apply(direction: $0.normal), rangeM: $0.rangeM) }
-        guard let result = me.shoot(toShared.apply(ray), atSec: sec, surface: shared) else { return nil }
+        let since = sec - tuning.coverWindowMs / 1000
+        guard let result = me.shoot(
+            toShared.apply(ray), atSec: sec, surface: shared,
+            cover: { [coverLog, tuning] id in tuning.coverCheck ? coverLog.best(for: id, sinceSec: since) : nil })
+        else { return nil }
         shots += 1
         if result.kind == .player { hits += 1 }
         return result

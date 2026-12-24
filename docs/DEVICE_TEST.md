@@ -175,8 +175,8 @@ Try the phone's hotspot with the laptop on it.
 
 ## 10. Two phones (added 2026-12-24)
 
-Needs a second iPhone (XS or newer, iOS 17 or newer) with this app. **Clear the space. Shots
-still pass through walls.**
+Needs a second iPhone (XS or newer, iOS 17 or newer) with this app. **Clear the space.** Walls
+should stop shots: do §11 first, it needs only one phone.
 
 - [ ] Phone A: HOST A DUEL. Phone B: JOIN A DUEL, scan. Both lobbies list two players.
 - [ ] Both switch on the 3-2-1 count; A taps START. A shows the star marker.
@@ -187,11 +187,34 @@ still pass through walls.**
       about ______ m sideways (target <= 0.25). If it is off by the same amount
       in the same direction every time, note which way: that is `markerRightM`/`markerUpM`.
 - [ ] Fire at the head: hits count on both phones, and both show the same score to 5.
+- [ ] B goes behind a wall or door, A fires at B's disc: COVER at the finger, no hit, 10 of
+      10 times? ______ B steps out: the next shot counts? ______ B shows only the head:
+      ______ of 10 count.
+- [ ] If good shots at an open player say COVER: set `coverCheck` to false in
+      `tools/tuning.json` and start a new match, then send the log.
 - [ ] A taps AGAIN: the next duel starts without a scan.
 - [ ] B locks the phone for 5 s and returns: B is asked to scan, A is offered SHOW THEM THE
       MARKER, and the score is kept.
 - [ ] A leaves: B is told THE HOST LEFT.
 - [ ] After 10 min: A's phone (the host) is ______ warm, ______ fps.
+
+## 11. The wall check with one phone (added 2026-12-24, test F3)
+
+Needs one bystander, without a phone, and a doorway. Debug readout on, dev server running.
+
+- [ ] Practice Range, bottom left: tap COVER TEST until it says 2 M. The line under it reads
+      SEEN, HIDDEN or HAND IN THE WAY, and how far away it thinks the person is. If it says
+      NO PEOPLE DATA for more than 3 s, stop and tell me.
+- [ ] The bystander stands 2 m away in the open. Finger gun up, fingertip on their head, 20
+      shots: "seen on ______ of 20" (target >= 18).
+- [ ] Same at 5 m: ______ of 20 (target >= 18), and at 8 m: ______ of 20 (target >= 15).
+- [ ] What distance does it show at 2 m ______, 5 m ______, 8 m ______?
+- [ ] They step fully behind the door frame; aim where their head was: 2 m ______, 5 m ______
+      of 20 (target <= 1).
+- [ ] Only the head shows round the frame, 3 m: ______ of 20.
+- [ ] Render fps with COVER TEST on ______, off ______ (target >= 55 for both).
+
+Each shot also goes to the log as `cover_pull`, so the numbers can be tuned afterwards.
 
 ## Results
 
