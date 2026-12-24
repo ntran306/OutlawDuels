@@ -259,7 +259,7 @@ struct Socket {
     }
 
     #if canImport(Glibc) || canImport(Musl)
-    private static let sendFlags = Int32(MSG_NOSIGNAL.rawValue)
+    private static let sendFlags = Int32(MSG_NOSIGNAL)
     #else
     private static let sendFlags: Int32 = 0
     #endif

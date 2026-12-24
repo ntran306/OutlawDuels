@@ -8,7 +8,18 @@ public protocol TimeSource: AnyObject {
 
 public final class SystemTime: TimeSource {
     public init() {}
+    #if os(Windows)
+    // `systemUptime` moves in steps of 16 ms there, too coarse for a host's clock.
+    private static let start = (clock: SuspendingClock().now, uptime: ProcessInfo.processInfo.systemUptime)
+    public var nowSec: Double {
+        let start = Self.start
+        let gone = start.clock.duration(to: SuspendingClock().now).components
+        return start.uptime + Double(gone.seconds) + Double(gone.attoseconds) * 1e-18
+    }
+    #else
+    /// The clock of `ARFrame.timestamp`.
     public var nowSec: Double { ProcessInfo.processInfo.systemUptime }
+    #endif
 }
 
 /// Time that moves only when told to.

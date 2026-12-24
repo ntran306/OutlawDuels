@@ -5,9 +5,8 @@
     python tools/join_qr.py 192.168.1.20 7777 42  # a given address, port and match number
     python tools/join_qr.py --bad                 # a code from a newer version, to see the rejection
 
-Prints the code text. If the optional package `qrcode` is installed (pip install qrcode),
-it also writes build/join_qr.png and opens it; otherwise paste the printed text into any QR
-generator and show it on the laptop screen.
+Prints the code text, writes build/join_qr.png and opens it. To play against a bot on this
+laptop, use tools/bot_host.py instead.
 """
 
 import os
@@ -15,6 +14,8 @@ import random
 import socket
 import sys
 from pathlib import Path
+
+import qr
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT_PATH = REPO_ROOT / "build" / "join_qr.png"
@@ -54,18 +55,8 @@ def main():
         text = f"OD1|{ip}|{port}|{match_id}"
 
     print(text)
-    try:
-        import qrcode
-    except ImportError:
-        print("\n(qrcode not installed: paste the line above into any QR generator,"
-              " or run: pip install qrcode)")
-        return
-
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=12, border=4)
-    qr.add_data(text)
-    qr.make(fit=True)
-    qr.make_image(fill_color="black", back_color="white").save(OUT_PATH)
+    qr.write_png(OUT_PATH, text)
     print(f"Wrote {OUT_PATH}")
     if os.name == "nt":
         os.startfile(OUT_PATH)

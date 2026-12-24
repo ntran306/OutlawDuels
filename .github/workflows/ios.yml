@@ -65,6 +65,11 @@ jobs:
       - name: Core tests under Xcode's Swift
         timeout-minutes: 10
         run: swift test --package-path Core
+      # The laptop's own QR encoder, read by the decoder the app uses.
+      - name: QR encoder check
+        run: |
+          python3 tools/qr.py "OD1|192.168.1.20|7777|4294967295" code.png
+          swift tools/check_qr.swift code.png "OD1|192.168.1.20|7777|4294967295"
       - name: Generate the Xcode project
         run: |
           brew install xcodegen

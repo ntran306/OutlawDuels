@@ -67,9 +67,9 @@ if let text = options["play"] {
     run {
         session.tick(pose: eye, tracking: .normal, isAiming: false)
         let now = time.nowSec
-        // Aims at where the bot is on its own screen, twice a second.
+        // Aims at where the bot is on its own screen, five times a second.
         if now >= nextShot, let there = session.opponentPose, session.me.mayShoot {
-            nextShot = now + 0.5
+            nextShot = now + 0.2
             _ = session.shoot(Ray(origin: eye.position, direction: session.me.config.headCentre(there) - eye.position), atUptimeSec: now)
         }
         if let result = session.result {
