@@ -231,3 +231,4 @@ final class RecorderModel: ObservableObject {
     }
 
     /// e.g. "iPhone13,2" for an iPhone 12.}
+}
