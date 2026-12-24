@@ -36,11 +36,17 @@ public struct NetConfig: Sendable, Equatable {
     public var lobbySilentSec: Double = 15
 
     // §10.7 the client's side of a connection
-    /// Without a welcome this long after `join`, the host is unreachable.
-    public var joinTimeoutSec: Double = 5.0
+    /// Without a welcome this long after `join`, the host is unreachable. Long enough for the
+    /// player to read and answer iOS's question about the local network (§10.8).
+    public var joinTimeoutSec: Double = 20
+    /// An attempt without an answer is given up for a new one after this long.
+    public var joinAttemptSec: Double = 3.0
+    /// Joining this long is worth a word of advice.
+    public var joinSlowSec: Double = 4.0
     public var joinRedialSec: Double = 1.0
     public var hostSilentSec: Double = 3.0
-    public var reconnectAttempts: Int = 3
+    /// With `hostSilentSec` about 23 s, less than `slotKeepSec`.
+    public var reconnectAttempts: Int = 10
     public var reconnectIntervalSec: Double = 2.0
 
     // §10.1 pose stream, both directions
@@ -60,6 +66,8 @@ public struct NetConfig: Sendable, Equatable {
     /// Wait after the last ping of the burst for late pongs. Not in the plan (T).
     public var clockBurstTimeoutSec: Double = 0.5
     public var clockRefreshSec: Double = 5.0
+    /// Joined, but no ping answered for this long: UDP does not get through (§10.8).
+    public var datagramTrialSec: Double = 2.0
     public var clockMaxSlewSec: Double = 0.002
 
     // From `Tuning`: §1A.3, §7.3, §9.3

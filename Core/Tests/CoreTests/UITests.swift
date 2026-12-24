@@ -61,6 +61,13 @@ import Testing
         #expect(step(menu, .tapHost) == FlowStep(to: .lobby, kind: .sunSlide))
     }
 
+    @Test func menuRejoinSkipsTheScanner() {
+        var f = flow(.launchFinished, .tapJoin, .cameraReady, .codeScanned, .hostLost)
+        #expect(f.screen == .menu)
+        #expect(f.handle(.tapRejoin) == FlowStep(to: .lobby, kind: .sunSlide))
+        #expect(f.game == .friendDuel)
+    }
+
     @Test func menuJoinStartsTheCameraThenDusksIntoTheScanner() {
         var f = menu
         #expect(f.handle(.tapJoin) == FlowStep(to: .menu, kind: .none))
@@ -241,11 +248,11 @@ import Testing
             .launchFinished, .tapPractice, .tapBotDuel, .tapHost, .tapJoin, .tapSettings, .tapBack, .tapStart, .cameraReady,
             .countdownFinished, .roundEnded, .tapAgain, .tapMenu, .tapPause, .tapResume, .tapLeave, .allSynced,
             .died, .respawned, .hostLost, .codeScanned,
-            .matchStarted, .backToLobby, .realign,
+            .matchStarted, .backToLobby, .realign, .tapRejoin,
         ]
         let allowed: [(AppFlow, [FlowEvent])] = [
             (AppFlow(), [.launchFinished]),
-            (menu, [.tapPractice, .tapBotDuel, .tapHost, .tapJoin, .tapSettings]),
+            (menu, [.tapPractice, .tapBotDuel, .tapHost, .tapJoin, .tapSettings, .tapRejoin]),
             (flow(.launchFinished, .tapSettings), [.tapBack]),
             (briefing, [.tapBack, .tapStart]),
             (lobby, [.tapBack, .matchStarted, .hostLost]),

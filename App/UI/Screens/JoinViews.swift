@@ -49,7 +49,7 @@ struct LobbyView: View {
                 if duel.myId != nil {
                     roster.reveal(model, 3)
                 } else if !model.isHost {
-                    panel { label("CONNECTING TO THE HOST…") }.reveal(model, 3)
+                    connecting.reveal(model, 3)
                 }
 
                 Spacer(minLength: 0)
@@ -65,8 +65,28 @@ struct LobbyView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .ignoresSafeArea()
-        .onAppear {
-            qr = model.hostCode.flatMap { QRImage.make($0.text) }
+        .onChange(of: model.hostCode, initial: true) { _, code in
+            qr = code.flatMap { QRImage.make($0.text) }
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                model.refreshHostCode()
+            }
+        }
+    }
+
+    private var connecting: some View {
+        panel {
+            VStack(alignment: .leading, spacing: Theme.s2) {
+                label("CONNECTING TO THE HOST…")
+                if duel.health == .connecting(isSlow: true) {
+                    Text("If iOS asks for the local network, allow it. Both phones must be on the same Wi-Fi, or yours on the host's hotspot.")
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.cream)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 
@@ -94,7 +114,7 @@ struct LobbyView: View {
             .padding(Theme.s3)
             .background(Theme.cream, in: RoundedRectangle(cornerRadius: 16))
         } else {
-            problem("NO WI-FI ADDRESS", "Join a Wi-Fi network, or turn on Personal Hotspot, then host again.")
+            problem("NO WI-FI ADDRESS", "Join a Wi-Fi network, or turn on Personal Hotspot. The code appears here by itself.")
         }
     }
 
@@ -118,9 +138,11 @@ struct LobbyView: View {
                         Circle()
                             .fill(DuelMode.color(Int(player.colorIndex)))
                             .frame(width: 16, height: 16)
-                        Text(name(of: player))
+                        Text(player.name)
                             .font(Theme.body)
                             .foregroundStyle(Theme.cream)
+                            .lineLimit(1)
+                        if player.playerId == duel.myId { label("YOU") }
                         Spacer()
                         if player.lifeState == .disconnected {
                             label("GONE")
@@ -133,13 +155,20 @@ struct LobbyView: View {
                     label("WAITING FOR ANOTHER PLAYER…")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if !model.isHost {
+                    label(connection)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
     }
 
-    private func name(of player: RosterEntry) -> String {
-        if player.playerId == duel.myId { return "YOU" }
-        return player.isBot ? "BOT" : "THE OTHER PLAYER"
+    private var connection: String {
+        switch duel.health {
+        case .ready(let ms): "CONNECTED · \(ms) MS"
+        case .checking, .connecting: "CHECKING THE CONNECTION…"
+        case .lost: "CONNECTING AGAIN…"
+        }
     }
 
     private var vote: some View {

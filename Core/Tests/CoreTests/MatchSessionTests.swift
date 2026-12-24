@@ -7,6 +7,8 @@ final class LoopbackDialer: DialingTransport {
     var onReceive: ((PeerId, [UInt8], Bool) -> Void)?
     var onPeerClosed: ((PeerId) -> Void)?
     var isCut = false
+    /// Datagrams to this side are lost: a host whose player has not allowed the local network.
+    var hearsNoDatagrams = false
     private(set) var dials = 1
     private let net: LoopbackNetwork
     private var line: LoopbackTransport
@@ -19,7 +21,8 @@ final class LoopbackDialer: DialingTransport {
 
     private func attach() {
         line.onReceive = { [weak self] peer, frame, reliable in
-            if self?.isCut == false { self?.onReceive?(peer, frame, reliable) }
+            guard let self, !isCut, reliable || !hearsNoDatagrams else { return }
+            onReceive?(peer, frame, reliable)
         }
         line.onPeerClosed = { [weak self] peer in
             if self?.isCut == false { self?.onPeerClosed?(peer) }
@@ -235,16 +238,79 @@ private final class Room {
         #expect(room.guestShootsHost()?.kind == .player)
     }
 
-    @Test func aHostThatStaysAwayEndsTheMatchAfterNineSeconds() {
+    @Test func aHostThatStaysAwayEndsTheMatchBeforeTheSlotIsGone() {
         let room = Room()
         room.start()
         room.cable.isCut = true
-        room.run(8)
-        #expect(!room.guest.me.isClosed)
-        #expect(room.cable.dials == 4)
+        room.run(22)
+        #expect(!room.guest.me.isClosed && room.guest.me.health == .lost)
+        #expect(room.cable.dials == 11)
         room.run(2)
         #expect(room.guest.me.isClosed && room.guestEvents.last == .closed)
         #expect(room.guest.flowEvent(on: .match) == .hostLost)
+    }
+
+    /// Longer than most people wait for Wi-Fi, and still the same duel.
+    @Test func fifteenSecondsWithoutWifiCostNothing() {
+        let room = Room()
+        room.start()
+        room.cable.isCut = true
+        room.run(15)
+        #expect(room.guest.me.isReconnecting)
+        room.cable.isCut = false
+        room.run(4)
+        #expect(!room.guest.me.isReconnecting && room.guest.me.playerId == 1)
+        #expect(room.guest.toShared != nil)
+        room.run(6)
+        #expect(room.guestShootsHost()?.kind == .player)
+    }
+
+    /// The whole duel works by TCP alone, both ways.
+    @Test func aNetworkWithoutDatagramsStillPlays() {
+        let room = Room()
+        room.cable.hearsNoDatagrams = true
+        room.run(1)
+        #expect(room.guest.me.health == .checking)
+        room.run(3)
+        guard case .ready = room.guest.me.health else { Issue.record("not ready"); return }
+        #expect(room.guest.me.link.streamOnly == [hostPeer] && room.host.host?.link.streamOnly.count == 1)
+        room.start()
+        #expect(room.guest.me.phase == .standoff && room.guest.opponentPose != nil)
+        #expect(room.guestShootsHost()?.kind == .player)
+        room.run(0.5)
+        #expect((room.host.me.me?.hp ?? 100) < 100)
+        #expect(room.hostShootsGuest()?.kind == .player)
+        room.run(0.5)
+        #expect((room.guest.me.me?.hp ?? 100) < 100)
+    }
+
+    @Test func aGoodNetworkUsesDatagramsAndSaysHowFast() {
+        let room = Room()
+        #expect(room.guest.me.health == .connecting(isSlow: false))
+        room.run(3)
+        #expect(room.guest.me.link.streamOnly.isEmpty && room.host.host?.link.streamOnly.isEmpty == true)
+        guard case .ready(let ms) = room.guest.me.health else { Issue.record("not ready"); return }
+        #expect((25...80).contains(ms))
+        #expect(room.host.me.health == .ready(pingMs: 0))
+    }
+
+    /// iOS holds everything back until the player has allowed the local network.
+    @Test func tenSecondsToAnswerTheQuestionAreFine() {
+        let room = Room()
+        room.cable.isCut = true
+        room.run(5)
+        #expect(room.guest.me.health == .connecting(isSlow: true))
+        room.run(5)
+        room.cable.isCut = false
+        room.run(4)
+        #expect(room.guest.me.playerId == 1 && room.guestEvents.count { if case .joined = $0 { true } else { false } } == 1)
+        #expect(room.host.me.players.count == 2)
+    }
+
+    @Test func namesReachBothPhones() {
+        let room = Room()
+        room.run(2)
+        #expect(room.guest.opponent?.name == "HOST" && room.host.opponent?.name == "GUEST")
     }
 
     /// The guest's camera, upright, seeing one person at the host's place or a wall instead.
@@ -292,7 +358,7 @@ private final class Room {
         #expect(room.host.flowEvent(on: .match) == .hostLost)
     }
 
-    @Test func nobodyAnsweringIsUnreachableAfterFiveSeconds() {
+    @Test func nobodyAnsweringIsUnreachableAfterTwentySeconds() {
         let time = ManualTime(10)
         let net = LoopbackNetwork(config: LoopbackConfig(delaySec: 0.02), time: time, seed: 1)
         let cable = LoopbackDialer(net)
@@ -300,8 +366,8 @@ private final class Room {
         let session = MatchSession(joiningOver: cable, matchId: 1, playerGuid: UUID(), name: "", time: time)
         var events: [ClientEvent] = []
         session.onEvent = { events.append($0) }
-        for _ in 0..<49 { time.advance(by: 0.1); session.tick() }
-        #expect(events.isEmpty)
+        for _ in 0..<199 { time.advance(by: 0.1); session.tick() }
+        #expect(events.isEmpty && cable.dials == 7)
         for _ in 0..<2 { time.advance(by: 0.1); session.tick() }
         #expect(events == [.unreachable])
         #expect(session.flowEvent(on: .lobby) == .hostLost)

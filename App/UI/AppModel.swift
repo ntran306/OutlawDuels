@@ -1,4 +1,5 @@
 import Core
+import CoreSockets
 import SwiftUI
 import UIKit
 
@@ -55,6 +56,10 @@ final class AppModel: ObservableObject {
 
     // Joining (PLAN.md §6).
     @Published private(set) var isHost = false
+    /// Empty until the player has chosen one (PLAN.md §10.8).
+    @Published private(set) var playerName: String
+    /// What goes on once the player has a name; nil = the name is not being asked for.
+    @Published private(set) var nameIsFor: PhoneGame?
     /// The code this phone shows when hosting; nil when it has no usable Wi-Fi address.
     @Published private(set) var hostCode: JoinCode?
     /// There is an address, but the match could not be opened.
@@ -66,10 +71,15 @@ final class AppModel: ObservableObject {
     /// On the menu: why the last match between phones ended.
     @Published private(set) var notice: Notice?
 
+    enum PhoneGame { case host, join }
+
     // Settings.
     @Published var showLog = false
     @Published var debugOverlay: Bool {
-        didSet { UserDefaults.standard.set(debugOverlay, forKey: Self.debugKey) }
+        didSet {
+            UserDefaults.standard.set(debugOverlay, forKey: Self.debugKey)
+            gun.wantsDetails = debugOverlay
+        }
     }
     /// The Practice Range's "3-2-1 count" toggle; it is the whole vote there (GUI.md §7.1).
     @Published var practiceCount: Bool {
@@ -84,6 +94,7 @@ final class AppModel: ObservableObject {
 
     private static let debugKey = "debugOverlay"
     private static let practiceCountKey = "practiceCount"
+    private static let nameKey = "playerName"
 
     private var flow = AppFlow()
     private var queued: FlowEvent?
@@ -92,6 +103,8 @@ final class AppModel: ObservableObject {
     private var stingPlayed = false
     private var scanMessageTask: Task<Void, Never>?
     private var lastRejectedCode = ""
+    /// Of the match this phone has open.
+    private var hosting: (port: UInt16, matchId: UInt32)?
 
     init() {
         let defaults = UserDefaults.standard
@@ -111,6 +124,8 @@ final class AppModel: ObservableObject {
         coverTest = CoverTest(holder: arHolder, gun: gun, tuning: { devClient.tuning })
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
         practiceCount = useCount
+        playerName = PlayerName.clean(defaults.string(forKey: Self.nameKey) ?? "")
+        gun.wantsDetails = debugOverlay
         _ = flow.handle(.setUseCount(useCount))
 
         var fonts: [String: Double] = [:]
@@ -182,12 +197,12 @@ final class AppModel: ObservableObject {
         switch event {
         case .launchFinished:
             audio.play(.uiWhoosh)
-        case .tapPractice, .tapBotDuel, .tapSettings, .tapHost, .tapJoin:
+        case .tapPractice, .tapBotDuel, .tapSettings, .tapHost, .tapJoin, .tapRejoin:
             audio.play(.uiTap)
             audio.play(.uiWhoosh)
         case .tapBack, .tapResume, .tapLeave, .tapMenu, .hostLost, .backToLobby:
             audio.play(.uiBack)
-        case .tapStart, .tapAgain, .matchStarted:
+        case .tapStart, .tapAgain, .matchStarted, .codeScanned:
             audio.play(.uiConfirm)
         case .tapPause:
             audio.play(.uiTap)
@@ -285,24 +300,88 @@ final class AppModel: ObservableObject {
 
     // MARK: Joining (PLAN.md §6)
 
-    /// Before Host: find this phone's Wi-Fi address and make a fresh match code.
-    func prepareHost() {
-        isHost = true
-        joinedCode = nil
-        let address = LocalAddress.wifiIPv4().flatMap { IPv4($0) }
-        hostCode = address.flatMap { JoinCode(host: $0, port: JoinCode.defaultPort, matchId: JoinCode.randomMatchId()) }
-        notice = nil
-        hostFailed = hostCode.map { !duel.host($0) } ?? false
-        Log.message("host_code", hostCode?.text ?? "no address")
+    /// Host or Join on the menu. The very first time the name comes first.
+    func open(_ game: PhoneGame) {
+        guard !playerName.isEmpty else {
+            audio.play(.uiTap)
+            nameIsFor = game
+            return
+        }
+        switch game {
+        case .host:
+            prepareHost()
+            send(.tapHost)
+        case .join:
+            prepareJoin()
+            send(.tapJoin)
+        }
     }
 
-    func prepareJoin() {
+    static func suggestedName() -> String {
+        var random = SystemRandomNumberGenerator()
+        return PlayerName.suggestion(using: &random)
+    }
+
+    /// Ignores a name without anything to see in it.
+    func setName(_ text: String) {
+        let name = PlayerName.clean(text)
+        guard !name.isEmpty, name != playerName else { return }
+        playerName = name
+        UserDefaults.standard.set(name, forKey: Self.nameKey)
+    }
+
+    func confirmName(_ text: String) {
+        setName(text)
+        guard !playerName.isEmpty, let game = nameIsFor else { return }
+        nameIsFor = nil
+        open(game)
+    }
+
+    func cancelName() { nameIsFor = nil }
+
+    private static var address: IPv4? { LocalAddress.wifiIPv4().flatMap { IPv4($0) } }
+
+    /// Opens a match with a new number, with or without Wi-Fi: that may come later.
+    private func prepareHost() {
+        isHost = true
+        joinedCode = nil
+        notice = nil
+        hostCode = nil
+        let matchId = JoinCode.randomMatchId()
+        hosting = duel.host(matchId: matchId, name: playerName).map { (port: $0, matchId: matchId) }
+        hostFailed = hosting == nil
+        refreshHostCode()
+    }
+
+    /// Every 2 s in the lobby: the phone may have changed networks (PLAN.md §10.8).
+    func refreshHostCode() {
+        guard isHost, let hosting else { return }
+        let address = Self.address
+        let code = address.flatMap { JoinCode(host: $0, port: hosting.port, matchId: hosting.matchId) }
+        guard code != hostCode else { return }
+        if let address { LocalNetwork.ask(from: address) }
+        hostCode = code
+        Log.message("host_code", code?.text ?? "no address")
+    }
+
+    private func prepareJoin() {
         isHost = false
+        hosting = nil
         hostCode = nil
         joinedCode = nil
         scanMessage = nil
         notice = nil
         lastRejectedCode = ""
+        // iOS asks now, and not in the middle of joining.
+        if let address = Self.address { LocalNetwork.ask(from: address) }
+    }
+
+    /// Back into the match the connection was lost to, without scanning.
+    func rejoin() {
+        guard screen == .menu, !inTransition, let code = joinedCode else { return }
+        notice = nil
+        duel.join(code, name: playerName)
+        send(.tapRejoin)
     }
 
     private func handleScanned(_ payloads: [String]) {
@@ -313,7 +392,7 @@ final class AppModel: ObservableObject {
                 let code = try JoinCode.parse(payload)
                 joinedCode = code
                 Log.message("join_code_scanned", code.text)
-                duel.join(code)
+                duel.join(code, name: playerName)
                 send(.codeScanned)
                 return
             } catch {
@@ -443,7 +522,14 @@ final class AppModel: ObservableObject {
         if previousScreen == .menu { notice = nil }
         gun.weaponsLive = (to == .match)
         updateGame(from: previousScreen, to: to)
-        gun.pipeline.setMode(to == .join ? .scan : .play)
+        switch to {
+        case .join: gun.pipeline.setMode(.scan)
+        case .sync, .pause, .settings, .dead, .results:
+            // Nobody can shoot here (PLAN.md §10.8).
+            gun.pipeline.setMode(.idle)
+            gun.reset()
+        default: gun.pipeline.setMode(.play)
+        }
     }
 
     private func applySky(for s: Screen) {

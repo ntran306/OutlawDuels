@@ -146,8 +146,7 @@ struct MatchView: View {
                             .frame(width: 120)
                     }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(trackingLine)
-                        Text(measuresLine)
+                        GunReadout(live: gun.live, state: gun.gunState, latencyMs: gun.lastLatencyMs)
                         if isDuel, !duel.opponentIsBot { Text("cover \(duel.cover?.label ?? "not checked")") }
                     }
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -306,8 +305,6 @@ struct MatchView: View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
-            let aim = gun.aim ?? Vec2(0.5, 0.5)
-            let ring = 26 - 14 * CGFloat(gun.triggerTravel)
             let impactDelay = model.dev.tuning.fxImpactDelayMs / 1000
             ZStack {
                 // People: a disc in the player colour above each neck (PLAN.md §1B.8).
@@ -317,10 +314,7 @@ struct MatchView: View {
                 }
 
                 // Hand landmarks, only with the debug readout on.
-                if model.debugOverlay, !gun.hand.isEmpty {
-                    HandDots(points: gun.hand)
-                        .fill(Theme.hudWhite.opacity(0.7))
-                }
+                if model.debugOverlay { HandLayer(live: gun.live) }
 
                 // Shot effects: impact at the aimed point, flash and smoke at the finger.
                 ForEach(shots) { fx in
@@ -353,22 +347,8 @@ struct MatchView: View {
                         .offset(y: -30)
                 }
 
-                // Reticle at the smoothed fingertip; the sun ring closes as the thumb drops.
-                ZStack {
-                    Circle()
-                        .stroke(Theme.sun, lineWidth: 1.5)
-                        .frame(width: ring, height: ring)
-                        .opacity(gun.gunState == .cocked ? 1 : 0)
-                    Circle()
-                        .stroke(Theme.night.opacity(0.55), lineWidth: 1.5)
-                        .frame(width: 9, height: 9)
-                    Circle()
-                        .fill(Theme.hudWhite)
-                        .frame(width: 6, height: 6)
-                }
-                .opacity(gun.aim == nil ? 0.35 : 1)
-                .position(point(aim, w, h))
-                .offset(y: recoil)
+                Reticle(live: gun.live, isCocked: gun.gunState == .cocked, width: w, height: h)
+                    .offset(y: recoil)
             }
             .frame(width: w, height: h)
         }
@@ -436,19 +416,65 @@ struct MatchView: View {
     private var roundSeconds: Int {
         range.waiting ? Int(model.dev.tuning.rangeRoundS) : range.secondsLeft
     }
+}
 
-    private var trackingLine: String {
-        let state: String
-        switch gun.gunState {
-        case .none: state = "none"
-        case .cocked: state = "cocked"
-        case .fired: state = "fired"
+/// At the smoothed fingertip; the sun ring closes as the thumb drops. Redrawn with every hand
+/// result, so it is a view of its own (PLAN.md §10.8), as are the two below.
+private struct Reticle: View {
+    @ObservedObject var live: GunLive
+    let isCocked: Bool
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        let aim = live.frame.aim ?? Vec2(0.5, 0.5)
+        let ring = 26 - 14 * CGFloat(live.frame.triggerTravel)
+        ZStack {
+            Circle()
+                .stroke(Theme.sun, lineWidth: 1.5)
+                .frame(width: ring, height: ring)
+                .opacity(isCocked ? 1 : 0)
+            Circle()
+                .stroke(Theme.night.opacity(0.55), lineWidth: 1.5)
+                .frame(width: 9, height: 9)
+            Circle()
+                .fill(Theme.hudWhite)
+                .frame(width: 6, height: 6)
         }
-        return "hand \(Int(gun.handRateHz.rounded())) Hz  \(state)  lat \(Int(gun.lastLatencyMs.rounded())) ms"
+        .opacity(live.frame.aim == nil ? 0.35 : 1)
+        .position(x: CGFloat(aim.x) * width, y: (1 - CGFloat(aim.y)) * height)
+    }
+}
+
+private struct HandLayer: View {
+    @ObservedObject var live: GunLive
+
+    var body: some View {
+        HandDots(points: live.frame.hand).fill(Theme.hudWhite.opacity(0.7))
+    }
+}
+
+private struct GunReadout: View {
+    @ObservedObject var live: GunLive
+    let state: GunState
+    let latencyMs: Double
+
+    var body: some View {
+        Text(tracking)
+        Text(measures)
     }
 
-    private var measuresLine: String {
-        guard let m = gun.measures else { return "no hand" }
+    private var tracking: String {
+        let name = switch state {
+        case .none: "none"
+        case .cocked: "cocked"
+        case .fired: "fired"
+        }
+        return String(format: "hand %.0f Hz %.0f ms  %@  lat %.0f ms", live.rateHz, live.costMs, name, latencyMs)
+    }
+
+    private var measures: String {
+        guard let m = live.frame.measures else { return "no hand" }
         return String(format: "trig %.2f  str %.2f  curl %.2f", m.trigger, m.straight, m.curl)
     }
 }

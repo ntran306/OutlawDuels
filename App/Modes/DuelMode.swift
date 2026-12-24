@@ -8,6 +8,8 @@ import SwiftUI
 struct Notice: Equatable {
     var title: String
     var text: String
+    /// The same code may well work now.
+    var canRejoin = false
 }
 
 /// Runs a duel on the device, against the bot (PLAN.md §1B.4) or another phone (§10.7).
@@ -51,10 +53,12 @@ final class DuelMode: NSObject, ObservableObject {
     @Published private(set) var myColor = 0
     @Published private(set) var theirColor = 1
     @Published private(set) var opponentIsBot = true
+    @Published private(set) var opponentName = ""
     // Between phones (§10.7).
     @Published private(set) var players: [RosterEntry] = []
     @Published private(set) var myId: UInt8?
     @Published private(set) var isReconnecting = false
+    @Published private(set) var health = LinkHealth.connecting(isSlow: false)
     /// This phone knows where it is in the shared frame.
     @Published private(set) var isAligned = false
     @Published private(set) var scan = Scan()
@@ -96,6 +100,11 @@ final class DuelMode: NSObject, ObservableObject {
     private var closing: SocketTransport?
     private var lastLookSec = 0.0
     private var lastPeopleSec = 0.0
+    private var lastPeopleLogSec = 0.0
+    /// 30 Hz of a 60 fps camera (PLAN.md §10.8).
+    private static let peopleIntervalSec = 1.0 / 30 - 0.004
+    /// The port in the join code, and what to try when another program has it.
+    private static let ports: [UInt16] = [JoinCode.defaultPort, 7787, 7797, 7807]
     private var markerWantedSec: Double?
 
     // The opponent in the room.
@@ -129,31 +138,34 @@ final class DuelMode: NSObject, ObservableObject {
         startLink()
     }
 
-    /// Opens a match for another phone. False when the ports are taken.
-    func host(_ code: JoinCode) -> Bool {
+    /// Opens a match for another phone, on every network this phone is in. Returns its port, or
+    /// nil when all are taken.
+    func host(matchId: UInt32, name: String) -> UInt16? {
         end()
         closing?.shutDown()
         closing = nil
-        do {
-            let network = try SocketTransport(hostingOn: code.port)
-            begin(
-                MatchSession(
-                    hostingOn: network, matchId: code.matchId, playerGuid: Self.playerGuid, name: "",
-                    appBuild: Self.appBuild, tuning: tuning()),
-                over: network)
-            return true
-        } catch {
-            Log.message("host_failed", "\(error)")
-            return false
+        for port in Self.ports {
+            do {
+                let network = try SocketTransport(hostingOn: port)
+                begin(
+                    MatchSession(
+                        hostingOn: network, matchId: matchId, playerGuid: Self.playerGuid, name: name,
+                        appBuild: Self.appBuild, tuning: tuning()),
+                    over: network)
+                return port
+            } catch {
+                Log.message("host_failed", "port \(port): \(error)")
+            }
         }
+        return nil
     }
 
-    func join(_ code: JoinCode) {
+    func join(_ code: JoinCode, name: String) {
         end()
         let network = SocketTransport(joining: code.host, port: code.port)
         begin(
             MatchSession(
-                joiningOver: network, matchId: code.matchId, playerGuid: Self.playerGuid, name: "",
+                joiningOver: network, matchId: code.matchId, playerGuid: Self.playerGuid, name: name,
                 appBuild: Self.appBuild, tuning: tuning()),
             over: network)
     }
@@ -206,6 +218,7 @@ final class DuelMode: NSObject, ObservableObject {
         players = []
         myId = nil
         isReconnecting = false
+        health = .connecting(isSlow: false)
         isAligned = false
         markerIsWanted = false
         markerWantedSec = nil
@@ -307,9 +320,13 @@ final class DuelMode: NSObject, ObservableObject {
     private func lookForPeople(_ session: MatchSession, _ view: ARView, _ frame: ARFrame) {
         let wanted = session.wantsPeople
         people.set(wanted, in: view.session)
-        guard wanted, frame.timestamp != lastPeopleSec else { return }
+        // Without a hand there is no shot to judge.
+        guard wanted, gun.isHandVisible, frame.timestamp - lastPeopleSec >= Self.peopleIntervalSec else { return }
         lastPeopleSec = frame.timestamp
         people.read(frame) { session.look(at: $0) }
+        guard frame.timestamp - lastPeopleLogSec >= 5 else { return }
+        lastPeopleLogSec = frame.timestamp
+        Log.event("perf_people", ["ms": people.averageMs])
     }
 
     // MARK: Every frame
@@ -402,6 +419,7 @@ final class DuelMode: NSObject, ObservableObject {
             change(theirHp, to: Int(opponent.hp)) { theirHp = $0 }
             change(theirColor, to: Int(opponent.colorIndex)) { theirColor = $0 }
             change(opponentIsBot, to: bot != nil || opponent.isBot) { opponentIsBot = $0 }
+            change(opponentName, to: opponent.name) { opponentName = $0 }
         }
         let turn = pose.flatMap { run.turnToOpponentRad(from: $0) } ?? 0
         let side: Side? = abs(turn) <= Self.inViewRad ? nil : (turn > 0 ? Side.left : Side.right)
@@ -419,6 +437,7 @@ final class DuelMode: NSObject, ObservableObject {
         change(players, to: me.players) { players = $0 }
         change(myId, to: me.playerId) { myId = $0 }
         change(isReconnecting, to: me.isReconnecting) { isReconnecting = $0 }
+        change(health, to: me.health) { health = $0 }
         change(cover, to: session.opponentCover?.cover) { cover = $0 }
         change(isAligned, to: session.toShared != nil) { isAligned = $0 }
         let progress = (session.solver.progress * 20).rounded() / 20
@@ -516,10 +535,11 @@ final class DuelMode: NSObject, ObservableObject {
             Log.event("net_unreachable")
             closeNotice = Notice(
                 title: "CANNOT REACH THE HOST",
-                text: "Both devices must be on the same Wi-Fi, or on the host's hotspot. In the iOS settings, OutlawDuels needs Local Network.")
+                text: "Both devices must be on the same Wi-Fi, or on the host's hotspot. In the iOS settings, OutlawDuels needs Local Network.",
+                canRejoin: true)
         case .closed:
             Log.event("net_closed")
-            closeNotice = Notice(title: "LOST THE HOST", text: "The connection broke and did not come back.")
+            closeNotice = Notice(title: "LOST THE HOST", text: "The connection broke and did not come back.", canRejoin: true)
         case .hit, .life:
             break
         }

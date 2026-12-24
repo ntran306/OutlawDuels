@@ -9,6 +9,8 @@ final class PeopleMask {
 
     private weak var session: ARSession?
     private var isOn = false
+    /// What reading one frame costs, ms, smoothed over about 30 of them.
+    private(set) var averageMs = 0.0
 
     func set(_ on: Bool, in session: ARSession) {
         if self.session !== session {
@@ -31,6 +33,7 @@ final class PeopleMask {
     /// view is only good inside `body`: its pixels are locked for that long.
     @discardableResult
     func read(_ frame: ARFrame, _ body: (PeopleView) -> Void) -> Bool {
+        let began = CACurrentMediaTime()
         guard let people = frame.segmentationBuffer, let depth = frame.estimatedDepthData,
               CVPixelBufferGetPixelFormatType(depth) == kCVPixelFormatType_DepthFloat32
         else { return false }
@@ -61,6 +64,7 @@ final class PeopleMask {
                 let metres = depthBase.load(fromByteOffset: y * depthRow + x * 4, as: Float32.self)
                 return metres.isFinite && metres > 0 ? metres : nil
             }))
+        averageMs += ((CACurrentMediaTime() - began) * 1000 - averageMs) / 30
         return true
     }
 }

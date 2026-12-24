@@ -35,7 +35,8 @@ asks for one. Send the results back in a chat, or paste them under "Results" at 
 
 - [ ] Start Practice: allow Camera. The rear camera shows; no black picture.
 - [ ] Debug readout: render fps ______ (target >= 55), min fps ______.
-- [ ] Hold the finger gun in view: `hand __ Hz` ______ (target >= 25).
+- [ ] Hold the finger gun in view: `hand __ Hz __ ms`: ______ Hz (target >= 25, about 60 with
+      the thumb up), ______ ms for each (target <= 12).
 - [ ] Press Home mid-practice, wait 5 s, come back: no crash, haptics still buzz on a
       shot (a crash here was fixed before this build).
 - [ ] Leave it running 10 min with the hand in view. Phone gets warm but the game keeps
@@ -157,17 +158,20 @@ On the laptop: `python tools\bot_host.py`. If Windows asks whether `odhost` may
 use the network, allow it, for public networks too when Windows lists the Wi-Fi as public
 (it needs UDP 7777 and TCP 7778 from the phone). A QR code opens.
 
-- [ ] JOIN A DUEL, scan the code. iOS asks for the local network the first time: allow it,
-      and join again if the menu says CANNOT REACH THE HOST meanwhile.
-- [ ] The lobby lists YOU and BOT within 1 s of the scan; the duel starts 3 s later without
+- [ ] JOIN A DUEL. The first time it asks for your name: change it or tap LET'S RIDE. iOS asks
+      for the camera and the local network: allow both. When did the network question come:
+      before the scan, after it, or never? ______
+- [ ] Scan the code. It connects by itself even if you answered iOS late.
+- [ ] The lobby lists your name and BOT, and CONNECTED · ______ MS, within 1 s of the scan; the duel starts 3 s later without
       a marker, and the outlaw stands 3 m in front of you.
 - [ ] Your hits count (its health bar drops) and its shots hurt you. Compared with DUEL THE
       BOT inside the phone, does it feel later? ______
 - [ ] Play to 5. The next duel starts by itself 8 s after the result.
 - [ ] Mid-duel, switch Wi-Fi off for 5 s and on again: CONNECTING AGAIN…, then the duel goes
-      on with its score. If Wi-Fi takes longer than about 9 s, the menu says LOST THE HOST.
+      on with its score. That works for up to about 20 s.
 - [ ] Mid-duel, press Home, wait 5 s, come back: same.
-- [ ] Ctrl+C on the laptop: the phone is back on the menu within ~10 s with LOST THE HOST.
+- [ ] Ctrl+C on the laptop: after ~25 s the phone is back on the menu with LOST THE HOST and
+      TRY AGAIN.
 - [ ] Debug readout: render ______ fps (target >= 55).
 
 If the phone never gets in: is the Wi-Fi a guest network (those often keep devices apart)?
@@ -178,7 +182,9 @@ Try the phone's hotspot with the laptop on it.
 Needs a second iPhone (XS or newer, iOS 17 or newer) with this app. **Clear the space.** Walls
 should stop shots: do §11 first, it needs only one phone.
 
-- [ ] Phone A: HOST A DUEL. Phone B: JOIN A DUEL, scan. Both lobbies list two players.
+- [ ] Phone A: HOST A DUEL. Phone B: JOIN A DUEL, scan. Both lobbies list both names within
+      2 s: ______ s. Phone A had to allow the local network too.
+- [ ] From START to the first shot: ______ s (target <= 10).
 - [ ] Both switch on the 3-2-1 count; A taps START. A shows the star marker.
 - [ ] B points at it from about half a metre: the ring fills. Time to sync: ______ s
       (target <= 5). If the advice line sticks on one text, which? ______

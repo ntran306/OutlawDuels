@@ -24,7 +24,9 @@ public enum FlowEvent: Sendable, Equatable {
          cameraReady, countdownFinished, roundEnded, tapAgain, tapMenu, tapPause, tapResume, tapLeave,
          allSynced, died, respawned, hostLost, codeScanned,
          // §10.7: a match between phones.
-         matchStarted, backToLobby, realign
+         matchStarted, backToLobby, realign,
+         /// The last code once more, without scanning it (§10.8).
+         tapRejoin
 }
 
 public enum TransitionKind: UInt8, Sendable, Equatable {
@@ -83,7 +85,7 @@ public struct AppFlow: Sendable, Equatable {
         case (.menu, .tapSettings):
             settingsReturn = .menu
             return go(.settings, .sunSlide)
-        case (.menu, .tapHost):
+        case (.menu, .tapHost), (.menu, .tapRejoin):
             game = .friendDuel
             return go(.lobby, .sunSlide)
         case (.menu, .tapJoin):

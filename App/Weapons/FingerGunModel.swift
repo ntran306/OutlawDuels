@@ -1,19 +1,36 @@
 import Core
 import SwiftUI
 
+/// What changes with every hand result, up to 60 times a second. Apart from the rest, so only
+/// the few small views that show it are redrawn that often (PLAN.md §10.8).
+@MainActor
+final class GunLive: ObservableObject {
+    struct Frame: Equatable {
+        /// Smoothed index fingertip, viewport units (origin bottom-left), or nil when no hand.
+        var aim: Vec2?
+        var triggerTravel: Float = 0
+        /// Only while details are wanted: the 21 hand points and the shape measures of
+        /// PLAN.md §7.2, for tuning on the device.
+        var hand: [Vec2] = []
+        var measures: GunMeasures?
+    }
+
+    @Published fileprivate(set) var frame = Frame()
+    /// Tracker results per second and what each cost, over the last second.
+    @Published fileprivate(set) var rateHz = 0.0
+    @Published fileprivate(set) var costMs = 0.0
+}
+
 /// The finger gun on the device: takes hand samples from a `HandTracker`, smooths the
 /// fingertip (PLAN.md §5.1), runs the trigger state machine (§7.3) and the magazine
 /// (§1A.3), and publishes what the HUD draws. Also holds the people the camera sees.
 @MainActor
 final class FingerGunModel: ObservableObject {
-    /// 21 hand points in viewport units (origin bottom-left), or empty when no hand.
-    @Published private(set) var hand: [Vec2] = []
-    /// Smoothed index fingertip, viewport units, or nil when no hand.
-    @Published private(set) var aim: Vec2?
+    let live = GunLive()
+    /// The debug readout is on.
+    var wantsDetails = false
+    private(set) var isHandVisible = false
     @Published private(set) var gunState: GunState = .none
-    @Published private(set) var triggerTravel: Float = 0
-    /// Shape measures of the latest frame (PLAN.md §7.2), for tuning on the device.
-    @Published private(set) var measures: GunMeasures?
     @Published private(set) var rounds: Int
     /// Where the last shot was aimed (lookback point) and its running number; drives the effects.
     @Published private(set) var lastShotAim = Vec2(0.5, 0.5)
@@ -28,8 +45,6 @@ final class FingerGunModel: ObservableObject {
     @Published private(set) var hint: GunHint?
     /// From the first pulled camera frame to the shot leaving, ms (docs/FEEL.md §2.1).
     @Published private(set) var lastLatencyMs = 0.0
-    /// Tracker results per second, measured over the last second.
-    @Published private(set) var handRateHz = 0.0
 
     /// Called with the aimed point (viewport units) of every shot that leaves, and, when
     /// `Tuning.aimRoomSpace` is on, the room-space shot ray of PLAN.md §1B.2 (local frame).
@@ -55,7 +70,8 @@ final class FingerGunModel: ObservableObject {
     private var trigger: GunTrigger
     private var magazine: Magazine
     private var hints = HintEngine()
-    private var fullRate = false
+    private var handHz = 30.0
+    private var lastPerfLog = 0.0
     private var filter: KalmanCv2D
     /// Room-space aim (PLAN.md §1B.2); used when `Tuning.aimRoomSpace` is on.
     private var roomAim: RoomAimFilter
@@ -97,27 +113,48 @@ final class FingerGunModel: ObservableObject {
 
     /// Called when the camera stops: forget the hand, keep the magazine.
     func reset() {
-        hand = []
-        aim = nil
+        live.frame = GunLive.Frame()
+        isHandVisible = false
         gunState = .none
-        triggerTravel = 0
-        measures = nil
         sightings = []
         trigger = GunTrigger(config: GunTriggerConfig(tuning: appliedTuning))
         filter.reset()
         roomAim.reset()
         lastHandTime = nil
-        updateHandRate()
+        updateHandRate(at: nil)
     }
 
-    /// 60 Hz while the gun is up, 30 Hz otherwise or when the phone is hot (PLAN.md §1B.5).
-    private func updateHandRate() {
-        let thermal = ProcessInfo.processInfo.thermalState
-        let cool = thermal == .nominal || thermal == .fair
-        let wanted = gunState != .none && cool && appliedTuning.handFullRateWhenArmed
-        guard wanted != fullRate else { return }
-        fullRate = wanted
-        pipeline.setHandFullRate(wanted)
+    private static var heat: Heat {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: .nominal
+        case .fair: .fair
+        case .serious: .serious
+        case .critical: .critical
+        @unknown default: .serious
+        }
+    }
+
+    /// `at`: the time of the newest camera frame looked at; nil = just started.
+    private func updateHandRate(at time: Double?) {
+        let since = time.map { now in lastHandTime.map { now - $0 } ?? .infinity } ?? 0
+        let wanted = HandRate.hz(
+            gunIsUp: gunState != .none, sinceHandSec: since, heat: Self.heat, full: appliedTuning.handFullRateWhenArmed)
+        guard wanted != handHz else { return }
+        handHz = wanted
+        pipeline.setHandRate(wanted)
+    }
+
+    private func updateReadings(at time: Double) {
+        guard time - rateWindowStart >= 1 else { return }
+        live.rateHz = Double(rateCount) / (time - rateWindowStart)
+        live.costMs = pipeline.takeHandCostMs() ?? 0
+        rateWindowStart = time
+        rateCount = 0
+        guard time - lastPerfLog >= 5 else { return }
+        lastPerfLog = time
+        Log.event("perf", [
+            "handHz": live.rateHz, "handMs": live.costMs, "wantedHz": handHz, "heat": Double(Self.heat.rawValue),
+        ])
     }
 
     func refill() {
@@ -162,11 +199,8 @@ final class FingerGunModel: ObservableObject {
             lastHandTime = time
             rateCount += 1
         }
-        if time - rateWindowStart >= 1 {
-            handRateHz = Double(rateCount) / (time - rateWindowStart)
-            rateWindowStart = time
-            rateCount = 0
-        }
+        isHandVisible = sample != nil
+        updateReadings(at: time)
 
         let snapshot = trigger.update(sample, nowSec: time, aim: filtered)
 
@@ -191,18 +225,20 @@ final class FingerGunModel: ObservableObject {
             }
         }
 
-        hand = sample?.viewport ?? []
-        aim = filtered
+        var frame = GunLive.Frame(aim: filtered, triggerTravel: snapshot.triggerTravel)
+        if wantsDetails {
+            frame.hand = sample?.viewport ?? []
+            frame.measures = snapshot.measures
+        }
+        if frame != live.frame { live.frame = frame }
         if gunState != snapshot.state { gunState = snapshot.state }
-        updateHandRate()
+        updateHandRate(at: time)
         if weaponsLive {
             let next = hints.update(
                 nowSec: time, handVisible: !snapshot.handAbsent, state: snapshot.state,
                 rounds: magazine.rounds, shots: shotCount)
             if next != hint { hint = next }
         }
-        triggerTravel = snapshot.triggerTravel
-        measures = snapshot.measures
     }
 
     /// The camera model of the newest frame, for the room-space aim; nil before the first.

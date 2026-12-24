@@ -4,12 +4,11 @@ import Foundation
 public enum ClientEvent: Sendable, Equatable {
     case joined(WelcomeMsg)
     case rejected(JoinRejectReason)
-    /// The match is over for this phone: the host closed the connection, or three attempts to
-    /// reach it again failed (§10.4).
+    /// The match is over for this phone: every attempt to reach the host again failed (§10.4).
     case closed
-    /// No welcome within 5 s of `join` (§1B.9 "Cannot reach host").
+    /// No welcome within 20 s of `join` (§1B.9 "Cannot reach host").
     case unreachable
-    /// Attempt 1, 2 or 3; `joined` follows when one works.
+    /// Attempt 1, 2...; `joined` follows when one works.
     case reconnecting(Int)
     /// The first copy of each hit, on anyone.
     case hit(HitMsg)
@@ -18,6 +17,16 @@ public enum ClientEvent: Sendable, Equatable {
     case life(LifeStateMsg)
     /// The phase changed.
     case phase(MatchStateMsg)
+}
+
+/// How the connection to the host is, for the lobby (§10.8).
+public enum LinkHealth: Sendable, Equatable {
+    /// `isSlow`: for longer than it should take.
+    case connecting(isSlow: Bool)
+    /// In, and measuring the host's clock.
+    case checking
+    case ready(pingMs: Int)
+    case lost
 }
 
 /// A player's side of a match (PLAN.md §10.6): every phone and every bot runs one. It knows
@@ -38,7 +47,7 @@ public final class MatchClient {
     /// The table of PLAN.md §10.7.
     private enum Connection: Equatable {
         case idle
-        case joining(untilSec: Double, redialSec: Double?)
+        case joining(sinceSec: Double, redialSec: Double)
         case joined
         case reconnecting(attempt: Int, nextSec: Double)
         case closed
@@ -64,6 +73,8 @@ public final class MatchClient {
     private var pose: (pose: Pose, tracking: TrackingQuality, isAiming: Bool, epoch: UInt8)?
     private var nextPoseSec = -Double.infinity
     private var nextShotId: UInt16 = 0
+    /// Since when datagrams have had no answer; nil once one has, or TCP is used instead.
+    private var datagramTrialSec: Double?
 
     /// `sharesHostClock`: this player runs on the host's own device, so its clock offset is 0 (§5).
     public init(
@@ -83,7 +94,7 @@ public final class MatchClient {
     }
 
     public func join() {
-        connection = .joining(untilSec: time.nowSec + config.joinTimeoutSec, redialSec: nil)
+        connection = .joining(sinceSec: time.nowSec, redialSec: time.nowSec + config.joinAttemptSec)
         link.send(.hello(hello), to: [hostPeer])
     }
 
@@ -100,7 +111,7 @@ public final class MatchClient {
         let now = time.nowSec
         guard link.transport is any DialingTransport else { return close(.closed) }
         switch connection {
-        case .joining(let until, _): connection = .joining(untilSec: until, redialSec: now + config.joinRedialSec)
+        case .joining(let since, _): connection = .joining(sinceSec: since, redialSec: now + config.joinRedialSec)
         case .joined: reconnect(attempt: 1, now)
         case .idle, .reconnecting, .closed: break
         }
@@ -134,12 +145,12 @@ public final class MatchClient {
     private func updateConnection(_ now: Double) {
         guard link.transport is any DialingTransport else { return }
         switch connection {
-        case .joining(let until, let redial):
-            if now >= until {
+        case .joining(let since, let redial):
+            if now - since >= config.joinTimeoutSec {
                 link.disconnect(hostPeer)
                 close(.unreachable)
-            } else if let redial, now >= redial {
-                connection = .joining(untilSec: until, redialSec: nil)
+            } else if now >= redial {
+                connection = .joining(sinceSec: since, redialSec: now + config.joinAttemptSec)
                 dial()
             }
         case .joined:
@@ -150,7 +161,32 @@ public final class MatchClient {
         }
     }
 
+    /// Some networks drop datagrams, and iOS stops the host's until its player has allowed the
+    /// local network. TCP reaches it all the same, a little later per message.
+    private func updateDatagramTrial(_ now: Double) {
+        guard !sharesHostClock, let since = datagramTrialSec else { return }
+        if clock.roundTripSec != nil {
+            datagramTrialSec = nil
+        } else if now - since >= config.datagramTrialSec {
+            datagramTrialSec = nil
+            link.useStreamOnly(for: hostPeer)
+            clock.reset()
+        }
+    }
+
     // MARK: State
+
+    public var health: LinkHealth {
+        switch connection {
+        case .idle: return .connecting(isSlow: false)
+        case .joining(let since, _): return .connecting(isSlow: time.nowSec - since >= config.joinSlowSec)
+        case .reconnecting, .closed: return .lost
+        case .joined:
+            if sharesHostClock { return .ready(pingMs: 0) }
+            guard clock.isSynced, let trip = clock.roundTripSec else { return .checking }
+            return .ready(pingMs: Int((trip * 1000).rounded()))
+        }
+    }
 
     public var phase: MatchPhase { matchState?.phase ?? .lobby }
     public var me: RosterEntry? { playerId.flatMap(player) }
@@ -196,6 +232,7 @@ public final class MatchClient {
         let now = time.nowSec
         updateConnection(now)
         guard let playerId, !isClosed, !isReconnecting else { return }
+        updateDatagramTrial(now)
         if !sharesHostClock, let t0 = clock.poll(nowSec: now) {
             link.send(.clockPing(ClockPingMsg(playerId: playerId, t0: t0)), to: [hostPeer])
         }
@@ -261,6 +298,7 @@ public final class MatchClient {
         case .welcome(let m):
             playerId = m.playerId
             connection = .joined
+            datagramTrialSec = time.nowSec
             onEvent?(.joined(m))
         case .joinReject(let m):
             close(.rejected(m.reason))

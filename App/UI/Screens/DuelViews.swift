@@ -3,7 +3,7 @@ import SwiftUI
 
 extension DuelMode {
     /// The opponent in the HUD.
-    var label: String { opponentIsBot ? "BOT" : "THEM" }
+    var label: String { opponentIsBot ? "BOT" : opponentName.isEmpty ? "THEM" : opponentName.uppercased() }
 }
 
 /// The duel's line of the HUD (docs/GUI.md §5.3): the score, the clock and the opponent's health.
@@ -19,6 +19,7 @@ struct DuelStatus: View {
             }
             .font(Theme.hudNumber)
             .foregroundStyle(Theme.hudWhite)
+            .lineLimit(1)
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.hudWhite.opacity(0.35)).frame(width: 120, height: 5)
                 Capsule()
@@ -78,6 +79,10 @@ struct DeadView: View {
                     .font(Theme.countdownDraw)
                     .foregroundStyle(Theme.cream)
                     .outlined()
+                Text("\(duel.label) GOT YOU")
+                    .font(Theme.caption)
+                    .tracking(13 * 0.20)
+                    .foregroundStyle(Theme.cream)
                 Text("BACK IN \(max(1, duel.respawnIn))")
                     .font(Theme.button)
                     .tracking(20 * 0.12)
@@ -112,6 +117,10 @@ struct DuelResultsView: View {
                     .foregroundStyle(Theme.cream)
                     .monospacedDigit()
                     .accessibilityLabel("You \(duel.myKills), opponent \(duel.theirKills)")
+                Text("YOU AGAINST \(duel.label)")
+                    .font(Theme.caption)
+                    .tracking(13 * 0.20)
+                    .foregroundStyle(Theme.cream)
 
                 VStack(spacing: Theme.s2) {
                     row("SHOTS", "\(duel.shots)")

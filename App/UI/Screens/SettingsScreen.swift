@@ -6,6 +6,7 @@ struct SettingsScreen: View {
     @ObservedObject var model: AppModel
     @ObservedObject var dev: DevServerClient
     @State private var draft = ""
+    @State private var name = ""
     @FocusState private var addressFocused: Bool
 
     var body: some View {
@@ -14,6 +15,7 @@ struct SettingsScreen: View {
             VStack(alignment: .leading, spacing: Theme.s3) {
                 Button("BACK") {
                     addressFocused = false
+                    model.setName(name)
                     model.send(.tapBack)
                 }
                 .buttonStyle(ThemeButtonStyle(kind: .tertiary(Theme.cream)))
@@ -26,6 +28,15 @@ struct SettingsScreen: View {
                     .foregroundStyle(Theme.cream)
                     .padding(.bottom, Theme.s2)
                     .reveal(model, 1)
+
+                row {
+                    HStack(spacing: Theme.s4) {
+                        label("YOUR NAME")
+                        NameField(text: $name) { model.setName(name) }
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+                .reveal(model, 2)
 
                 row {
                     Toggle(isOn: $model.debugOverlay) { label("DEBUG READOUT") }
@@ -84,7 +95,10 @@ struct SettingsScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .ignoresSafeArea(.container)
-        .onAppear { draft = dev.address }
+        .onAppear {
+            draft = dev.address
+            name = model.playerName
+        }
     }
 
     private func label(_ text: String) -> some View {

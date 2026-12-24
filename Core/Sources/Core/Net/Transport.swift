@@ -146,6 +146,10 @@ public final class MessageLink {
     public var onPeerClosed: ((_ peer: PeerId) -> Void)?
     public private(set) var drops: [FrameDrop: Int] = [:]
 
+    /// Peers that datagrams do not reach, or not from them: everything goes by TCP (§10.8).
+    /// The client finds out, and the host learns it from a datagram message that comes by TCP.
+    public private(set) var streamOnly: Set<PeerId> = []
+
     private var filter = SequenceFilter()
     private var nextSequence: [MsgType: UInt16] = [:]
 
@@ -155,7 +159,7 @@ public final class MessageLink {
             self?.receive(from: peer, frame: frame, reliable: reliable)
         }
         transport.onPeerClosed = { [weak self] peer in
-            self?.filter.reset(sender: peer)
+            self?.forget(peer)
             self?.onPeerClosed?(peer)
         }
     }
@@ -168,24 +172,33 @@ public final class MessageLink {
             let sequence = nextSequence[message.type, default: 0]
             nextSequence[message.type] = sequence &+ 1
             let datagram = MessageCodec.datagram(message, sequence: sequence)
-            for peer in peers { transport.send(datagram, to: peer, reliable: false) }
+            for peer in peers where !streamOnly.contains(peer) { transport.send(datagram, to: peer, reliable: false) }
         }
-        if delivery.allows(reliable: true) {
+        let isStream = delivery.allows(reliable: true)
+        if isStream || !streamOnly.isEmpty {
             let frame = MessageCodec.streamFrame(message)
-            for peer in peers { transport.send(frame, to: peer, reliable: true) }
+            for peer in peers where isStream || streamOnly.contains(peer) { transport.send(frame, to: peer, reliable: true) }
         }
     }
 
+    /// Until the connection to `peer` closes.
+    public func useStreamOnly(for peer: PeerId) { streamOnly.insert(peer) }
+
     public func disconnect(_ peer: PeerId) {
-        filter.reset(sender: peer)
+        forget(peer)
         transport.disconnect(peer)
+    }
+
+    private func forget(_ peer: PeerId) {
+        filter.reset(sender: peer)
+        streamOnly.remove(peer)
     }
 
     /// False when the transport cannot connect again.
     @discardableResult
     public func redial() -> Bool {
         guard let dialer = transport as? any DialingTransport else { return false }
-        filter.reset(sender: hostPeer)
+        forget(hostPeer)
         dialer.redial()
         return true
     }
@@ -208,11 +221,14 @@ public final class MessageLink {
             return
         }
         let delivery = message.type.delivery
-        guard delivery.allows(reliable: reliable) else {
-            drops[.wrongPath, default: 0] += 1
-            return
+        if !delivery.allows(reliable: reliable) {
+            guard reliable else {
+                drops[.wrongPath, default: 0] += 1
+                return
+            }
+            streamOnly.insert(peer)
         }
-        if delivery == .sequenced, !filter.accept(sender: peer, type: message.type, sequence: sequence) {
+        if delivery == .sequenced, !reliable, !filter.accept(sender: peer, type: message.type, sequence: sequence) {
             drops[.stale, default: 0] += 1
             return
         }

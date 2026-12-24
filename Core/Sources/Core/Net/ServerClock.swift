@@ -86,6 +86,8 @@ public struct ServerClock: Sendable {
     private var nextPingSec: Double?
     private var lastPingSec = 0.0
 
+    /// The newest round trip; nil before the first answer.
+    public private(set) var roundTripSec: Double?
     /// nil until the first burst is done.
     public private(set) var offsetSec: Double?
 
@@ -122,6 +124,7 @@ public struct ServerClock: Sendable {
               abs(pong.serverTimeSec) < 1e12
         else { return }
         outstanding.remove(at: index)
+        roundTripSec = nowSec - pong.t0
         let offset = pong.serverTimeSec - (pong.t0 + (nowSec - pong.t0) / 2)
         if let current = offsetSec {
             let limit = config.clockMaxSlewSec

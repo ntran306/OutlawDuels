@@ -175,12 +175,23 @@ struct MatchCalls: View {
     }
 }
 
-/// Why the last match ended; a tap puts it away.
+/// Why the last match ended; a tap puts it away. With a way back in when there may be one.
 struct NoticeCard: View {
     let notice: Notice
+    var onRejoin: (() -> Void)?
     let onClose: () -> Void
 
     var body: some View {
+        VStack(spacing: Theme.s2) {
+            message
+            if let onRejoin {
+                Button("TRY AGAIN", action: onRejoin)
+                    .buttonStyle(ThemeButtonStyle(kind: .primary))
+            }
+        }
+    }
+
+    private var message: some View {
         Button(action: onClose) {
             VStack(alignment: .leading, spacing: Theme.s1) {
                 Text(notice.title)

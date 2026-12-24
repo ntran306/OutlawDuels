@@ -237,3 +237,21 @@ private final class Inbox {
         #expect(duel.events.last == .rejected(.hostLeft))
     }
 }
+
+@Suite struct LocalNetworkTests {
+    @Test func theNeighbourIsAnotherDevice() {
+        #expect(LocalNetwork.neighbour(of: IPv4(192, 168, 1, 20)) == IPv4(192, 168, 1, 19))
+        #expect(LocalNetwork.neighbour(of: IPv4(172, 20, 10, 1)) == IPv4(172, 20, 10, 2))
+    }
+
+    /// Port 9 of this very machine, as its neighbour: nothing may arrive there.
+    @Test func askingSendsNothing() throws {
+        let listener = try Socket(datagram: true)
+        defer { listener.close() }
+        guard (try? listener.bind(Endpoint(home, port: 9), reuse: false)) != nil else { return }   // needs rights on Linux
+        LocalNetwork.ask(from: IPv4(127, 0, 0, 2))
+        Thread.sleep(forTimeInterval: 0.05)
+        var buffer = [UInt8](repeating: 0, count: 16)
+        #expect(listener.receiveDatagram(into: &buffer) == nil)
+    }
+}

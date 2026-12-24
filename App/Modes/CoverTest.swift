@@ -69,7 +69,7 @@ final class CoverTest: NSObject, ObservableObject {
         guard let distance, let view = holder.view, PeopleMask.isSupported else { return }
         mask.set(true, in: view.session)
         guard let frame = view.session.currentFrame, frame.timestamp != lastFrameSec,
-              let ray = view.ray(throughViewport: gun.aim ?? Vec2(0.5, 0.5))
+              let ray = view.ray(throughViewport: gun.live.frame.aim ?? Vec2(0.5, 0.5))
         else { return }
         lastFrameSec = frame.timestamp
         var reading: CoverReading?

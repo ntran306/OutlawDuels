@@ -355,14 +355,14 @@ public final class MatchHost {
         let id: UInt8
         if let index = slots.firstIndex(where: { $0?.guid == hello.playerGuid }) {
             id = UInt8(index)
-            reconnect(id, peer: peer, name: hello.name)
+            reconnect(id, peer: peer, name: rosterName(hello.name, slot: id))
         } else {
             guard phase == .lobby else { return reject(peer, .matchInProgress) }
             guard let index = slots.firstIndex(where: { $0 == nil }) else { return reject(peer, .full) }
             id = UInt8(index)
             dedupe.reset(shooterId: id)
             slots[index] = Player(
-                guid: hello.playerGuid, name: hello.name, team: smallerTeam(), peer: peer,
+                guid: hello.playerGuid, name: rosterName(hello.name, slot: id), team: smallerTeam(), peer: peer,
                 health: Health(maxHp: config.maxHp),
                 life: LifeStateMachine(timings: .init(config: config), atMs: nowMs), seen: [(nowMs, .alive)],
                 poses: PoseHistory(config: poseConfig), lastPoseSec: time.nowSec, lastHeardSec: time.nowSec)
@@ -373,6 +373,11 @@ public final class MatchHost {
             serverTimeMs: wire(nowMs), tuningRevision: tuningRevision)), to: [peer])
         broadcastRoster()
         link.send(.matchState(matchState), to: [peer])
+    }
+
+    private func rosterName(_ name: String, slot: UInt8) -> String {
+        PlayerName.forRoster(
+            name, slot: slot, others: slots.indices.compactMap { $0 == Int(slot) ? nil : slots[$0]?.name })
     }
 
     /// The slot, team and score are kept. The old connection may still look open, e.g. when

@@ -26,16 +26,10 @@ struct MenuView: View {
                         .buttonStyle(ThemeButtonStyle(kind: .secondary))
                         .reveal(model, 2)
                     // Host shows a join code and Join scans one (PLAN.md §10.7).
-                    Button("HOST A DUEL") {
-                        model.prepareHost()
-                        model.send(.tapHost)
-                    }
+                    Button("HOST A DUEL") { model.open(.host) }
                     .buttonStyle(ThemeButtonStyle(kind: .secondary))
                     .reveal(model, 3)
-                    Button("JOIN A DUEL") {
-                        model.prepareJoin()
-                        model.send(.tapJoin)
-                    }
+                    Button("JOIN A DUEL") { model.open(.join) }
                     .buttonStyle(ThemeButtonStyle(kind: .secondary))
                     .reveal(model, 4)
                     // Below y 0.45, so text on the sky is night (GUI.md §9).
@@ -60,12 +54,16 @@ struct MenuView: View {
         .ignoresSafeArea()
         .overlay(alignment: .bottom) {
             if let notice = model.notice {
-                NoticeCard(notice: notice) { model.dismissNotice() }
+                NoticeCard(notice: notice, onRejoin: notice.canRejoin ? { model.rejoin() } : nil) { model.dismissNotice() }
                     .padding(.horizontal, Theme.sideMargin)
                     .padding(.bottom, 56)
                     .reveal(model, 2)
             }
         }
+        .overlay {
+            if model.nameIsFor != nil { NameCard(model: model).transition(.opacity) }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.nameIsFor)
     }
 
     private static var versionText: String {

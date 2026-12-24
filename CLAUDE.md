@@ -75,6 +75,12 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   plan's first 30 % rule, which the shooter's own hand would have broken. Switch:
   `Tuning.coverCheck`. COVER TEST in the Practice Range's debug controls tries it with one
   phone and a bystander (`docs/DEVICE_TEST.md` §11). Bots are never checked.
+- Easy joining (2026-12-24, `PLAN.md` §10.8, not run on a device (U)): the player's name
+  (`PlayerName`, asked once, `UserDefaults` key `playerName`, cleaned by the host), the iOS
+  local-network question brought up before joining, longer joining and reconnecting, TRY AGAIN
+  without a scan, and everything by TCP when datagrams do not get through
+  (`MessageLink.streamOnly`). Hand detection follows `HandRate` (60/30/15 Hz, less when hot) and
+  is off where nobody can shoot; its cost is in the debug readout and the `perf` log line.
 - CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
   scarce (jobs were cancelled after 15 min of waiting).
   GitHub drops its Intel Mac runners in 2027 (notice in the 2026-12-24 run), so this must

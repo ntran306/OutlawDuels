@@ -1463,13 +1463,13 @@ average) at the host per shot; a wait on the socket can replace that later.
 | From | To | Condition |
 |---|---|---|
 | JOINING | JOINED | `WelcomeMsg` |
-| JOINING | JOINING, dials again | The connection closed, 1.0 s ago |
-| JOINING | CLOSED (`unreachable`) | 5.0 s without a welcome |
+| JOINING | JOINING, dials again | The connection closed, 1.0 s ago; or 3.0 s after the attempt before (§10.8) |
+| JOINING | CLOSED (`unreachable`) | 20 s without a welcome (§10.8, was 5) |
 | any but CLOSED | CLOSED (`rejected`) | `JoinRejectMsg`; reason 5 `hostLeft` is sent to everyone when the host's owner leaves |
 | JOINED | RECONNECTING, attempt 1 | Nothing from the host for 3.0 s, or the connection closed |
-| RECONNECTING | attempt 2, 3 | 2.0 s after the attempt before |
+| RECONNECTING | attempt 2 to 10 | 2.0 s after the attempt before |
 | RECONNECTING | JOINED | `WelcomeMsg`; clock and poses start over |
-| RECONNECTING | CLOSED (`closed`) | 2.0 s after attempt 3: about 9 s after the last message |
+| RECONNECTING | CLOSED (`closed`) | 2.0 s after attempt 10: about 23 s after the last message (§10.8, was 9) |
 
 **Messages** (`PROTOCOL_VERSION` 2): `LobbyVoteMsg { playerId: UInt8, wantsCount: Bool }`, type 17,
 2 bytes, client -> host, TCP. `RosterEntry` gains `flags: UInt8` (bit 0 votes for the count, bit 1
@@ -1531,6 +1531,51 @@ leaving the app on the host's phone ends the match.
 - Real sockets on 127.0.0.1, on Windows, Linux and macOS: 2 clients play a duel to 5; a refused join gets its reason; a stranger's datagram is dropped; killing one client's sockets mid-duel is followed by a rejoin with its score in <= 3 s.
 - `odhost` and a headless client in separate processes finish a duel on the laptop.
 - On the iPhone 12 (user): `docs/DEVICE_TEST.md` §9, one phone against `odhost`; §10, two phones.
+
+### 10.8 Joining without trouble: names, permission, bad networks (2026-12-24)
+
+Goal: tap, scan, play. Whatever can go wrong on the way mends itself or says what to do.
+
+| Step | Guest | Host |
+|---|---|---|
+| First time only | Card "WHAT DO THEY CALL YOU?" with a suggestion filled in; one tap goes on | The same |
+| 1 | JOIN A DUEL | HOST A DUEL |
+| 2 | Scan the code | - |
+| 3 | - | START |
+| 4 | Point at the star for a second | Hold the phone still |
+
+**Names.** `PlayerName` (`Core/Players`): one line, no invisible characters, at most 12 characters and
+16 UTF-8 bytes. Kept in `UserDefaults` key `playerName`, changed in Settings. The host cleans every name
+it is sent, calls a player without one "PLAYER n" and numbers a name that is taken. Shown in the lobby,
+the HUD, DOWN and the results; nothing floats over people in the room (§1B.8 stays: colours).
+
+| What goes wrong | What happens |
+|---|---|
+| iOS asks for the local network at the first connection, in the middle of joining | The question is brought up when Host or Join is tapped: `LocalNetwork.ask` connects a UDP socket, which sends nothing (Apple TN3179; the note promises no more than "best effort", (U)). The host needs the permission too: its UDP answers are outgoing |
+| It is answered late | Joining goes on for `joinTimeoutSec` 20 s (was 5), a new attempt every `joinAttemptSec` 3 s; after `joinSlowSec` 4 s the lobby says what to check |
+| Datagrams do not get through (blocked by the network, or the host has not allowed them) | No ping answered `datagramTrialSec` 2 s after the welcome: the client sends everything by TCP; the host sees a datagram message come by TCP and answers that player the same way (`MessageLink.streamOnly`). Tried anew at each connection |
+| Wi-Fi drops during a match | Reconnecting for 3 + 10 x 2 = 23 s (was 9), inside the 30 s the host keeps the slot; the alignment and the score stay |
+| It stays away longer, or nobody answers | The menu's card has TRY AGAIN: the last code, without a scan (`FlowEvent.tapRejoin`) |
+| The host's port is taken | 7777, 7787, 7797, 7807 in turn; the code carries the port |
+| The host's address changes, or it gets Wi-Fi only in the lobby | The lobby looks every 2 s and draws a new code; the match and its number stay |
+
+The lobby shows each phone its connection: CONNECTING, CHECKING, or the round trip in ms
+(`MatchClient.health`).
+
+**Detection only where it is of use** (completes §1B.5)
+
+| What | Rule |
+|---|---|
+| Hand | `HandRate` in `Core`: 60 Hz with the gun up, 30 Hz with a hand in view, 15 Hz after 1 s without one; at most 20 Hz in thermal state serious, 15 Hz in critical. Off on sync, pause, settings, dead and results |
+| People (§8.1) | Read at 30 Hz and only with a hand in view; ARKit computes the maps itself during the round |
+| QR code | 10 Hz, only on the scanner, where nothing else runs |
+| Bodies | Off (`bodyPoseInPractice`) |
+| Drawing | What changes with every hand result is in its own small views (`GunLive`), so the rest of the HUD is not rebuilt 60 times a second; hand dots and measures only with the debug readout on |
+| Measured | Log lines every 5 s: `perf` (hand results a second, ms per hand, wanted rate, thermal state) and `perf_people` (ms per people check) |
+
+Acceptance on the device: from the scan to both names in the lobby <= 2 s; from START to the first shot
+<= 10 s; a guest's 15 s without Wi-Fi keeps the duel; hand <= 12 ms and people <= 2 ms on average (T);
+render >= 55 fps; no thermal state of serious in 10 min.
 
 ---
 
@@ -1950,6 +1995,7 @@ and player detection) was built before the recorder.
 | Bot duel in the app | Built 2026-12-24: menu "DUEL THE BOT", `BotDuelMode`, `DuelScene`, HUD, dead and result screens (`docs/GUI.md` §5.3). A shot counts where the bot was when it was aimed (`GunSnapshot.shotAimSec`). Not run on a device (`docs/DEVICE_TEST.md` §5b) |
 | Phone to phone, first part of Phase 3b (§10.7) | Built 2026-12-24, 314 tests in all on Linux and under Xcode's Swift, those of `CoreSockets` over real sockets: `SocketTransport`, `MatchSession`, room sync by marker, reconnect, lobby votes, lobby and sync screens, `odhost` with a bot on the laptop. Two separate programs played a duel to 5 on the laptop. Not run on a device (`docs/DEVICE_TEST.md` §9 needs one phone, §10 two) |
 | Wall check (§8.1, conditions 2–3) | Built 2026-12-24: `CoverCheck` and `CoverLog` in `Core` with rendered test pictures, `PeopleMask` and COVER TEST in the app. Not run on a device: what ARKit's people and depth maps look like with a hand at the lens is (U) until F3 (`docs/DEVICE_TEST.md` §11, one phone and a bystander) |
+| Easy joining and lighter detection (§10.8) | Built 2026-12-24: names, the local-network question asked early, 20 s of joining, TCP when datagrams fail, 23 s of reconnecting, TRY AGAIN, spare ports, a code that follows the host's address; `HandRate`, detection off where nobody can shoot, `perf` log lines. The costs in ms are (U) until the device test (`docs/DEVICE_TEST.md` §2, §9, §10) |
 | Rest of Phase 3b | The 20 m pose check, F1 and F3 measurements, printed marker |
 | 0f, 0g | Not started |
 

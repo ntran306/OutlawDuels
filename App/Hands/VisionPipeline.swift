@@ -26,8 +26,8 @@ private struct PixelBufferBox: @unchecked Sendable {
     let buffer: CVPixelBuffer
 }
 
-/// Runs Apple Vision on the AR camera frames: one hand at 30 Hz, or every frame while the gun is up, and
-/// body poses at 10 Hz (PLAN.md §1B.5, §1B.7 `BODY_POSE_HZ`). A frame is skipped, never
+/// Runs Apple Vision on the AR camera frames: one hand at the rate of `HandRate` and, when
+/// wanted, body poses at 10 Hz (PLAN.md §10.8, §1B.7 `BODY_POSE_HZ`). A frame is skipped, never
 /// queued, while the previous result of that detector has not returned.
 ///
 /// It is the `ARSession` delegate; frames arrive on `delegateQueue`. Results are handed
@@ -38,8 +38,9 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     /// Every processed hand frame, with or without a hand, for the recorder (PLAN.md §1B.6).
     typealias RecordCallback = @Sendable (_ frame: RecordingFrame, _ camera: CameraInfo) -> Void
 
-    /// `.play`: hand and body detection. `.scan`: only QR codes, at 5 Hz (PLAN.md §6).
-    enum Mode: Sendable { case play, scan }
+    /// `.play`: hand and body detection. `.scan`: only QR codes, at 10 Hz (PLAN.md §6).
+    /// `.idle`: nothing, where nobody can shoot.
+    enum Mode: Sendable { case play, scan, idle }
 
     let delegateQueue = DispatchQueue(label: "outlawduels.arframes", qos: .userInteractive)
     private let handQueue = DispatchQueue(label: "outlawduels.hand", qos: .userInitiated)
@@ -47,10 +48,10 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private let barcodeQueue = DispatchQueue(label: "outlawduels.barcode", qos: .userInitiated)
 
     private static let bodyIntervalSec = 0.1          // BODY_POSE_HZ 10
-    /// 30 Hz with 4 ms of slack, so a 60 fps camera gives every 2nd frame and a 30 fps one
-    /// (if the 60 fps video format is not offered) every frame, not 15 Hz.
-    private static let handIntervalSec = 1.0 / 30 - 0.004
-    private static let barcodeIntervalSec = 0.2       // 5 Hz (T), PLAN.md §6
+    /// So a 60 fps camera gives every 2nd frame at 30 Hz, and a 30 fps one (if the 60 fps video
+    /// format is not offered) every frame, not 15 Hz.
+    private static let slackSec = 0.004
+    private static let barcodeIntervalSec = 0.1       // 10 Hz (T), PLAN.md §10.8
     private static let jointMinConfidence: Float = 0.3   // BODY_JOINT_MIN_CONF
 
     /// Vision joints in MediaPipe landmark order 0...20.
@@ -78,7 +79,8 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private var onInterrupted: (@Sendable () -> Void)?
     /// `Tuning.handJointMinConf`: the confidence rule of `VisionHandRecord.sample`.
     private var handMinConfidence: Float = 0.3
-    private var handFullRate = false
+    private var handIntervalSec = 1.0 / 30 - VisionPipeline.slackSec
+    private var handCost = (sumSec: 0.0, count: 0)
     private var bodyEnabled = false
     private var onHand: HandResultHandler?
     private var onBodies: BodyCallback?
@@ -128,11 +130,22 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         lock.unlock()
     }
 
-    /// Hand detection on every camera frame (60 Hz) instead of every 2nd (docs/FEEL.md §2.2).
-    func setHandFullRate(_ on: Bool) {
+    /// How often to look for the hand; 60 is every camera frame. Never less than 30 while
+    /// recording, so all recordings are alike.
+    func setHandRate(_ hz: Double) {
         lock.lock()
-        handFullRate = on
+        handIntervalSec = hz >= 60 ? 0 : 1 / max(1, hz) - Self.slackSec
         lock.unlock()
+    }
+
+    /// What one hand result has cost on average since the last call, ms; nil without any.
+    func takeHandCostMs() -> Double? {
+        lock.lock()
+        defer {
+            handCost = (0, 0)
+            lock.unlock()
+        }
+        return handCost.count > 0 ? handCost.sumSec / Double(handCost.count) * 1000 : nil
     }
 
     /// Body detection runs only when another player may be on screen (PLAN.md §1B.7).
@@ -198,8 +211,8 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         latestCamera = camera
         let aspect = viewAspect
         let playing = mode == .play
-        // Every frame while the gun is up (docs/FEEL.md §2.2); otherwise 30 Hz by time.
-        let runHand = playing && !handBusy && (handFullRate || time - lastHandTime >= Self.handIntervalSec)
+        let interval = onRecord == nil ? handIntervalSec : min(handIntervalSec, 1.0 / 30 - Self.slackSec)
+        let runHand = playing && !handBusy && time - lastHandTime >= interval
         if runHand {
             handBusy = true
             lastHandTime = time
@@ -233,11 +246,16 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
 
         if runHand {
             handQueue.async { [self] in
+                let began = CACurrentMediaTime()
                 let record = detectHandRecord(box.buffer, viewAspect: aspect)
                 let sample = record?.sample(timeSec: time, pose: pose, viewAspect: aspect, minConfidence: minConfidence)
                 lock.lock()
                 handBusy = false
+                handCost.sumSec += CACurrentMediaTime() - began
+                handCost.count += 1
+                let isWanted = mode == .play
                 lock.unlock()
+                guard isWanted else { return }
                 recordCallback?(RecordingFrame(t: time, pose: pose, vis: record, track: track), camera)
                 handCallback?(sample, time)
             }
