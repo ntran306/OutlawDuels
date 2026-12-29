@@ -6,12 +6,15 @@ public enum Screen: UInt8, Sendable, Equatable, CaseIterable {
     case launch, menu, settings, practiceBriefing, countdown, match, results, pause, lobby, sync, dead
     /// Appended 2026-11-26 so the other raw values keep their numbers.
     case join
+    /// GUI pass 2 (docs/GUI.md §4, PLAN.md §1B.9), appended 2026-12-29: camera access refused,
+    /// and the "clear the space" card before a round.
+    case cameraDenied, safety
 
     /// True when the live camera, not the sky, is the background.
     public var isCameraScreen: Bool {
         switch self {
-        case .countdown, .match, .results, .pause, .sync, .dead, .join: return true
-        case .launch, .menu, .settings, .practiceBriefing, .lobby: return false
+        case .countdown, .match, .results, .pause, .sync, .dead, .join, .safety: return true
+        case .launch, .menu, .settings, .practiceBriefing, .lobby, .cameraDenied: return false
         }
     }
 }
@@ -26,7 +29,10 @@ public enum FlowEvent: Sendable, Equatable {
          // §10.7: a match between phones.
          matchStarted, backToLobby, realign,
          /// The last code once more, without scanning it (§10.8).
-         tapRejoin
+         tapRejoin,
+         /// GUI pass 2: the app found camera access refused after a tap that starts the camera;
+         /// Ready on the safety card.
+         cameraRefused, tapReady
 }
 
 public enum TransitionKind: UInt8, Sendable, Equatable {
@@ -54,6 +60,9 @@ public struct AppFlow: Sendable, Equatable {
     public private(set) var awaitingCamera: Bool = false
     /// Chosen on the menu; kept through pause and Again.
     public private(set) var game: GameKind = .practiceRange
+    /// Where Back on the camera-refused screen leads: the briefing, or the menu (from Join,
+    /// or from a match between phones, which cannot go on without the camera).
+    public private(set) var cameraDeniedReturn: Screen = .practiceBriefing
 
     public init() {}
 
@@ -110,7 +119,17 @@ public struct AppFlow: Sendable, Equatable {
             return FlowStep(to: .practiceBriefing, kind: .none)
         case (.practiceBriefing, .cameraReady):
             guard awaitingCamera else { return nil }
-            return go(liveStart, .dusk)
+            // Once per match, before the count or the standoff (PLAN.md §1B.9); Again skips it.
+            return go(.safety, .dusk)
+        case (.safety, .tapReady): return go(liveStart, .scrimOut)
+        case (.safety, .tapLeave): return go(.menu, .dawn)
+
+        // Camera access refused (docs/GUI.md §7 rows `cameraDenied`).
+        case (.practiceBriefing, .cameraRefused), (.menu, .cameraRefused), (.lobby, .cameraRefused):
+            guard awaitingCamera else { return nil }
+            cameraDeniedReturn = screen == .practiceBriefing ? .practiceBriefing : .menu
+            return go(.cameraDenied, .sunSlide)
+        case (.cameraDenied, .tapBack): return go(cameraDeniedReturn, .sunSlideBack)
 
         case (.lobby, .tapBack): return go(.menu, .sunSlideBack)
         case (.lobby, .matchStarted):
@@ -179,14 +198,15 @@ public func sunPose(for s: Screen) -> SunPose? {
     case .settings: return SunPose(x: 0.86, y: 0.08, diameterPt: 56)
     case .practiceBriefing: return SunPose(x: 0.18, y: 0.12, diameterPt: 72)
     case .lobby: return SunPose(x: 0.82, y: 0.12, diameterPt: 72)
-    case .countdown, .match, .results, .pause, .sync, .dead, .join: return nil
+    case .cameraDenied: return SunPose(x: 0.50, y: 0.14, diameterPt: 96)
+    case .countdown, .match, .results, .pause, .sync, .dead, .join, .safety: return nil
     }
 }
 
 /// Whether the skyline silhouette is drawn on a sky screen (GUI.md §4).
 public func hasSkyline(_ s: Screen) -> Bool {
     switch s {
-    case .launch, .menu, .practiceBriefing, .lobby: return true
+    case .launch, .menu, .practiceBriefing, .lobby, .cameraDenied: return true
     default: return false
     }
 }

@@ -33,6 +33,12 @@ asks for one. Send the results back in a chat, or paste them under "Results" at 
 
 ## 2. Camera and rates (F2-style, §17 step 1)
 
+- [ ] First Start on a fresh install: iOS asks for the camera. Tap **Don't Allow**: the
+      CAMERA NEEDED screen shows, not a black camera picture. OPEN SETTINGS opens the app's
+      page in Settings; turn Camera on, come back, BACK, START again.
+- [ ] After the dusk, the CLEAR THE SPACE card shows over the camera; READY starts the
+      count or the standoff. AGAIN on the results screen skips the card.
+
 - [ ] Start Practice: allow Camera. The rear camera shows; no black picture.
 - [ ] Debug readout: render fps ______ (target >= 55), min fps ______.
 - [ ] Hold the finger gun in view: `hand __ Hz __ ms`: ______ Hz (target >= 25, about 60 with
