@@ -34,6 +34,9 @@ public struct NetConfig: Sendable, Equatable {
     public var poseSilentSec: Double = 3.0
     /// ...or without any message (LOBBY, SYNC).
     public var lobbySilentSec: Double = 15
+    /// §10.4 pose sanity check: a pose farther than this from the shared frame's origin (the
+    /// host phone where it scanned) is not taken. A room is far smaller (T).
+    public var poseMaxRadiusM: Float = 20
 
     // §10.7 the client's side of a connection
     /// Without a welcome this long after `join`, the host is unreachable. Long enough for the
