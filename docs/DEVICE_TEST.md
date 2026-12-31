@@ -246,6 +246,42 @@ Each shot also goes to the log as `cover_pull`, so the numbers can be tuned afte
       - `rejected_run` (several frames in a row the tracker was unsure of the hand).
       Misses ______ of 20; lines seen: ______. Send the log; these numbers set step B.
 
+## 13. MediaPipe, trigger calibration and the finger ray (added 2026-12-31, steps B and C)
+
+Turn the debug readout on (three-finger tap). Its first line now starts with `MP` (MediaPipe,
+3D) or `VN` (Vision, 2D) and says `finger` or `sight` for the ray the crosshair follows.
+
+- [ ] The readout says `MP`. If it says `VN`, send the log: `mp_start_failed` with `reason`
+      0 means the model file is missing from the app, 1 means MediaPipe would not start (try
+      `handMpGpu` false in `tools/tuning.json`).
+- [ ] With the readout on, the white hand dots sit on your real hand (MediaPipe's points are
+      turned upright by the app; if the dots are rotated or mirrored, say which way).
+- [ ] `MP` cost: `hand __ Hz __ ms` with the gun up ______ Hz, ______ ms (target >= 30 Hz,
+      <= 20 ms). Same with `handMpGpu` false: ______ Hz, ______ ms.
+- [ ] T1: 50 deliberate thumb drops with the finger pointing into the room: shots ______
+      (target >= 49). Send the log, so the `near_pull` and `lost_cocked` lines can be read.
+- [ ] T2: 5 min of aiming and moving without dropping the thumb: shots ______ (target <= 1).
+- [ ] CAL TRIGGER (debug controls): hold the gun cocked about 2 s, then drop and lift the
+      thumb three times. The card says TRIGGER SET and the readout shows `trigger cal: pull
+      __ reset __`. Then T1 again: ______ of 50. RESET goes back to the plan values.
+- [ ] D3 first (if this fails, the rest of the aim checks mean nothing): point the finger at
+      the far wall, then the floor, then the left wall. The crosshair goes to each, and the
+      readout says `finger`. If the crosshair goes up when you point down or the other way
+      round, set `aimFingerZSign` to -1 in `tools/tuning.json` and try again: ______.
+- [ ] D1: keep the hand still and turn only the finger about 10 degrees right: the crosshair
+      moves right by about as much. Then slide the whole hand 10 cm sideways with the finger
+      kept parallel: the crosshair on a target 3 m away barely moves. ______
+- [ ] A dashed line runs from the fingertip to the crosshair while the gun is cocked. Useful
+      or in the way? ______ (`aimLine` false turns it off.)
+- [ ] D2: 20 shots at a Practice Range target 3 m away: every impact lands where the
+      crosshair was. ______
+- [ ] D4: hold still on a target 3 m away for 5 s: does the crosshair sit still enough to
+      hit a 0.25 m target? Hit rate over a 60 s round: ______ %.
+- [ ] D6: cover two fingers with the other hand: the readout goes to `sight` and the
+      crosshair does not jump. ______
+- [ ] Compare with the old aim: `aimStyle` 0 in `tools/tuning.json` (crosshair on the
+      fingertip). Which feels better? ______
+
 ## Results
 
 Paste numbers and notes here, or in the chat.

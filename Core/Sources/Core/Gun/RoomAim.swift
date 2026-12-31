@@ -18,20 +18,25 @@ public struct AimSample: Sendable, Equatable {
     public var pitchRad: Float
     /// §7.2 trigger measure at this sample.
     public var trigger: Float
+    /// The filtered fingertip, local frame, metres, when the aim is the finger ray
+    /// (docs/AIM_AND_VISUALS.md §2); nil for the sight ray.
+    public var origin: Vec3?
 
-    public init(timeSec: Double, cameraPose: Pose, yawRad: Float, pitchRad: Float, trigger: Float) {
+    public init(timeSec: Double, cameraPose: Pose, yawRad: Float, pitchRad: Float, trigger: Float, origin: Vec3? = nil) {
         self.timeSec = timeSec
         self.cameraPose = cameraPose
         self.yawRad = yawRad
         self.pitchRad = pitchRad
         self.trigger = trigger
+        self.origin = origin
     }
 
     /// Unit direction in the local frame.
     public var direction: Vec3 { AimAngles.direction(yawRad: yawRad, pitchRad: pitchRad) }
 
-    /// The shot ray of §1B.2: origin at this sample's camera position.
-    public var ray: Ray { Ray(origin: cameraPose.position, direction: direction) }
+    /// The shot ray: from the fingertip for the finger ray, else from this sample's camera
+    /// position (§1B.2).
+    public var ray: Ray { Ray(origin: origin ?? cameraPose.position, direction: direction) }
 }
 
 public enum AimAngles {
@@ -136,6 +141,9 @@ public struct RoomAimConfig: Sendable, Equatable {
     public var lookbackMaxSec: Double
     public var triggerReset: Float
     public var triggerGlitch: Float
+    /// The fingertip position filter (docs/AIM_AND_VISUALS.md §2.5).
+    public var originSigmaZM: Double = 0.008
+    public var originSigmaAMs2: Double = 3
 
     /// The built-in `Tuning` defaults, so the two never drift apart.
     public init() {
@@ -155,6 +163,16 @@ public struct RoomAimConfig: Sendable, Equatable {
         lookbackMaxSec = t.gunAimLookbackMaxMs / 1000
         triggerReset = Float(t.gunTriggerReset)
         triggerGlitch = Float(t.gunTriggerGlitch)
+        originSigmaZM = t.aimOriginSigmaZM
+        originSigmaAMs2 = t.aimOriginSigmaAMs2
+    }
+
+    /// The finger ray's filter (docs/AIM_AND_VISUALS.md §2.5): the same, with its own direction noise.
+    public static func finger(tuning t: Tuning) -> RoomAimConfig {
+        var config = RoomAimConfig(tuning: t)
+        config.sigmaZRad = t.aimFingerSigmaZRad
+        config.sigmaARadS2 = t.aimFingerSigmaARadS2
+        return config
     }
 }
 
@@ -162,6 +180,7 @@ public struct RoomAimConfig: Sendable, Equatable {
 public struct RoomAimFilter: Sendable {
     public private(set) var config: RoomAimConfig
     private var filter: KalmanCv2D
+    private var originFilter: [KalmanCv1D]
     private var lastTimeSec: Double?
     public private(set) var history: [AimSample] = []
 
@@ -170,6 +189,13 @@ public struct RoomAimFilter: Sendable {
         filter = KalmanCv2D(
             sigmaZ: config.sigmaZRad, sigmaA: config.sigmaARadS2, v0: config.v0RadS,
             gateSigma: config.gateSigma, gateMaxSkips: config.gateMaxSkips)
+        originFilter = Self.makeOriginFilter(config)
+    }
+
+    private static func makeOriginFilter(_ config: RoomAimConfig) -> [KalmanCv1D] {
+        (0..<3).map { _ in
+            KalmanCv1D(sigmaZ: config.originSigmaZM, sigmaA: config.originSigmaAMs2, v0: 1, gateSigma: 6, gateMaxSkips: 3)
+        }
     }
 
     public var isInitialised: Bool { filter.isInitialised }
@@ -180,12 +206,17 @@ public struct RoomAimFilter: Sendable {
         filter.setNoise(
             sigmaZ: newConfig.sigmaZRad, sigmaA: newConfig.sigmaARadS2,
             gateSigma: newConfig.gateSigma, gateMaxSkips: newConfig.gateMaxSkips)
+        for i in 0..<3 {
+            originFilter[i].sigmaZ = newConfig.originSigmaZM
+            originFilter[i].sigmaA = newConfig.originSigmaAMs2
+        }
         trimHistory()
     }
 
     /// Call when the hand is lost (> `GUN_HAND_LOST_MS`), so the next hand starts fresh.
     public mutating func reset() {
         filter.reset()
+        for i in 0..<3 { originFilter[i].reset() }
         lastTimeSec = nil
         history.removeAll()
     }
@@ -193,7 +224,9 @@ public struct RoomAimFilter: Sendable {
     /// Feeds the direction measured for one hand result and returns the filtered sample.
     /// `direction` is in the local frame (camera rotation applied).
     @discardableResult
-    public mutating func update(direction: Vec3, cameraPose: Pose, timeSec: Double, trigger: Float) -> AimSample {
+    public mutating func update(
+        direction: Vec3, cameraPose: Pose, timeSec: Double, trigger: Float, origin: Vec3? = nil
+    ) -> AimSample {
         let measured = AimAngles.angles(of: direction)
         var yaw = Double(measured.yawRad)
         if filter.isInitialised {
@@ -201,8 +234,18 @@ public struct RoomAimFilter: Sendable {
         }
         let filtered = filter.update(Vec2(Float(yaw), measured.pitchRad), at: timeSec)
         lastTimeSec = timeSec
+        var filteredOrigin: Vec3?
+        if let origin {
+            filteredOrigin = Vec3(
+                Float(originFilter[0].update(Double(origin.x), at: timeSec)),
+                Float(originFilter[1].update(Double(origin.y), at: timeSec)),
+                Float(originFilter[2].update(Double(origin.z), at: timeSec)))
+        } else {
+            for i in 0..<3 { originFilter[i].reset() }
+        }
         let sample = AimSample(
-            timeSec: timeSec, cameraPose: cameraPose, yawRad: filtered.x, pitchRad: filtered.y, trigger: trigger)
+            timeSec: timeSec, cameraPose: cameraPose, yawRad: filtered.x, pitchRad: filtered.y, trigger: trigger,
+            origin: filteredOrigin)
         history.append(sample)
         trimHistory()
         return sample
@@ -219,6 +262,15 @@ public struct RoomAimFilter: Sendable {
 
     /// The filter's direction predicted to `timeSec`, at most `reticlePredictMaxSec` after
     /// the newest hand result; nil before the first one.
+    /// The filtered fingertip predicted to `timeSec` (same limit as the direction); nil without one.
+    public func predictedOrigin(at timeSec: Double) -> Vec3? {
+        guard let last = lastTimeSec, originFilter[0].isInitialised, history.last?.origin != nil else { return nil }
+        let t = min(timeSec, last + config.reticlePredictMaxSec)
+        return Vec3(
+            Float(originFilter[0].predicted(at: t)), Float(originFilter[1].predicted(at: t)),
+            Float(originFilter[2].predicted(at: t)))
+    }
+
     public func predictedDirection(at timeSec: Double) -> Vec3? {
         guard filter.isInitialised, let last = lastTimeSec else { return nil }
         let t = min(timeSec, last + config.reticlePredictMaxSec)

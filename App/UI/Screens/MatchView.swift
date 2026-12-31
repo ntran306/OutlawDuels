@@ -454,8 +454,26 @@ private struct Reticle: View {
 
     var body: some View {
         let aim = live.frame.aim ?? Vec2(0.5, 0.5)
-        let ring = 26 - 14 * CGFloat(live.frame.triggerTravel)
+        let aimPoint = CGPoint(x: CGFloat(aim.x) * width, y: (1 - CGFloat(aim.y)) * height)
         ZStack {
+            // docs/AIM_AND_VISUALS.md §2.4: the line out of the finger to where it lands.
+            if isCocked, let tip = live.frame.fingertip, live.frame.aim != nil {
+                Path { path in
+                    path.move(to: CGPoint(x: CGFloat(tip.x) * width, y: (1 - CGFloat(tip.y)) * height))
+                    path.addLine(to: aimPoint)
+                }
+                .stroke(Theme.hudWhite.opacity(0.35), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 6]))
+            }
+            reticle
+                .opacity(live.frame.aim == nil ? 0.35 : (live.frame.aimOffscreen ? 0.5 : 1))
+                .position(aimPoint)
+        }
+        .frame(width: width, height: height)
+    }
+
+    private var reticle: some View {
+        let ring = 26 - 14 * CGFloat(live.frame.triggerTravel)
+        return ZStack {
             Circle()
                 .stroke(Theme.sun, lineWidth: 1.5)
                 .frame(width: ring, height: ring)
@@ -467,8 +485,6 @@ private struct Reticle: View {
                 .fill(Theme.hudWhite)
                 .frame(width: 6, height: 6)
         }
-        .opacity(live.frame.aim == nil ? 0.35 : 1)
-        .position(x: CGFloat(aim.x) * width, y: (1 - CGFloat(aim.y)) * height)
     }
 }
 
@@ -497,8 +513,8 @@ private struct GunReadout: View {
         case .fired: "fired"
         }
         return String(
-            format: "%@ %.0f Hz %.0f ms  %@  lat %.0f ms", live.isMediaPipe ? "MP" : "VN", live.rateHz, live.costMs, name,
-            latencyMs)
+            format: "%@ %.0f Hz %.0f ms  %@  %@  lat %.0f ms", live.isMediaPipe ? "MP" : "VN", live.rateHz, live.costMs,
+            name, live.frame.source == .finger ? "finger" : "sight", latencyMs)
     }
 
     private var measures: String {

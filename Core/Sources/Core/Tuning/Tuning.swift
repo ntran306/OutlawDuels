@@ -113,6 +113,28 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var aimV0RadS: Double = 1.5
     public var reticlePredictMaxMs: Double = 80
 
+    // docs/AIM_AND_VISUALS.md §2: the finger ray and where the crosshair lands
+    /// 1 = finger ray (falls back to the sight ray by itself, §2.6), 0 = always the sight ray.
+    public var aimStyle: Int = 1
+    public var aimFingerLineWeight: Double = 0.75
+    public var aimFingerMinDepthM: Double = 0.12
+    public var aimFingerMaxDepthM: Double = 0.90
+    public var aimFingerMaxRmsPx: Double = 12
+    /// +1: MediaPipe's world z grows away from the lens; -1 flips it ((U), device check D3).
+    public var aimFingerZSign: Double = 1
+    /// The finger ray's direction filter (the sight ray keeps `aimSigmaZRad`, `aimSigmaARadS2`).
+    public var aimFingerSigmaZRad: Double = 0.010
+    public var aimFingerSigmaARadS2: Double = 4
+    /// The fingertip position filter, metres and metres / s^2.
+    public var aimOriginSigmaZM: Double = 0.008
+    public var aimOriginSigmaAMs2: Double = 3
+    /// No surface found: the crosshair sits this far along the ray, or at the last surface's
+    /// range if that is under `aimLandingHoldMs` old.
+    public var aimLandingFallbackM: Double = 6
+    public var aimLandingHoldMs: Double = 1000
+    /// The dashed line from the fingertip to the crosshair while cocked.
+    public var aimLine: Bool = true
+
     // §5.1 Kalman filters: measurement sigma and acceleration sigma per signal
     public var fingertipSigmaZ: Double = 0.004      // viewport units
     public var fingertipSigmaA: Double = 8          // viewport units / s^2

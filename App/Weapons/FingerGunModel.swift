@@ -13,6 +13,12 @@ final class GunLive: ObservableObject {
         /// PLAN.md §7.2, for tuning on the device.
         var hand: [Vec2] = []
         var measures: GunMeasures?
+        /// docs/AIM_AND_VISUALS.md §2: the filtered fingertip, for the aim line (finger aim only).
+        var fingertip: Vec2?
+        /// The crosshair's landing point is off screen: `aim` is clamped to the edge.
+        var aimOffscreen = false
+        /// Which ray the crosshair follows.
+        var source: AimSource = .sight
     }
 
     @Published fileprivate(set) var frame = Frame()
@@ -79,8 +85,16 @@ final class FingerGunModel: ObservableObject {
     private var handHz = 30.0
     private var lastPerfLog = 0.0
     private var filter: KalmanCv2D
-    /// Room-space aim (PLAN.md §1B.2); used when `Tuning.aimRoomSpace` is on.
+    /// Room-space aim (PLAN.md §1B.2); used when `Tuning.aimRoomSpace` is on, and always for
+    /// the finger ray (docs/AIM_AND_VISUALS.md §2).
     private var roomAim: RoomAimFilter
+    private var aimSelector = AimSourceSelector()
+    private var landing = LandingTracker()
+
+    /// The game objects the crosshair can land on (§2.4), from the mode that is running.
+    var aimTargets: (@MainActor () -> (discs: [TargetDisc], spheres: [TargetSphere]))?
+    /// An ARKit raycast against real surfaces along a ray (§2.4); nil when it found none.
+    var surfaceCast: (@MainActor (Ray) -> SurfaceHit?)?
     private var lastHandTime: Double?
     private var lastSightingTime = 0.0
     private var lastReloadTime = -Double.infinity
@@ -105,7 +119,8 @@ final class FingerGunModel: ObservableObject {
         filter = KalmanCv2D(
             sigmaZ: tuning.fingertipSigmaZ, sigmaA: tuning.fingertipSigmaA, v0: 1,
             gateSigma: tuning.gateSigma, gateMaxSkips: tuning.gateMaxSkips)
-        roomAim = RoomAimFilter(config: RoomAimConfig(tuning: tuning))
+        roomAim = RoomAimFilter(config: Self.roomAimConfig(tuning))
+        landing = LandingTracker(tuning: tuning)
 
         trigger.config = triggerConfig(for: tuning)
         applyPipelineTuning(tuning)
@@ -263,9 +278,58 @@ final class FingerGunModel: ObservableObject {
         filter.setNoise(
             sigmaZ: tuning.fingertipSigmaZ, sigmaA: tuning.fingertipSigmaA,
             gateSigma: tuning.gateSigma, gateMaxSkips: tuning.gateMaxSkips)
-        roomAim.setConfig(RoomAimConfig(tuning: tuning))
-        if !tuning.aimRoomSpace { roomAim.reset() }
+        roomAim.setConfig(Self.roomAimConfig(tuning))
+        landing.fallbackM = LandingTracker(tuning: tuning).fallbackM
+        landing.rangeHoldSec = LandingTracker(tuning: tuning).rangeHoldSec
+        if !Self.usesRoomAim(tuning) { roomAim.reset() }
+        if tuning.aimStyle != 1 { aimSelector.reset() }
     }
+
+    /// The finger ray (§2) always aims in room space; the sight ray only with `aimRoomSpace`.
+    private static func usesRoomAim(_ tuning: Tuning) -> Bool {
+        tuning.aimStyle == 1 || tuning.aimRoomSpace
+    }
+
+    private static func roomAimConfig(_ tuning: Tuning) -> RoomAimConfig {
+        tuning.aimStyle == 1 ? .finger(tuning: tuning) : RoomAimConfig(tuning: tuning)
+    }
+
+    /// docs/AIM_AND_VISUALS.md §2: the finger ray when it is good, else the sight ray, filtered
+    /// in room space; returns the crosshair (where the ray lands, projected with this frame's
+    /// pose) and whether it had to be clamped to the screen edge.
+    private func fingerAim(
+        _ sample: HandPoseSample, fingertip: Vec2, camera: PortraitCamera, time: Double, trigger: Float
+    ) -> (crosshair: Vec2?, offscreen: Bool) {
+        let pose = sample.worldFromCamera
+        // Vision's 2D stand-in has z = 0 everywhere: no finger ray from it.
+        let has3D = sample.worldM.contains { abs($0.z) > 1e-5 }
+        let solution = has3D ? FingerRay.solve(sample, camera: camera, config: FingerRayConfig(tuning: appliedTuning)) : nil
+        let source = aimSelector.update(fingerQuality: solution?.quality, nowSec: time)
+        var direction = pose.rotation.rotate(camera.cameraRay(viewport: fingertip))
+        var origin: Vec3?
+        if source == .finger, let solution {
+            let ray = solution.ray(cameraPose: pose)
+            direction = ray.direction
+            origin = ray.origin
+        }
+        direction = aimSelector.blend(direction, nowSec: time)
+        let aim = roomAim.update(direction: direction, cameraPose: pose, timeSec: time, trigger: trigger, origin: origin)
+        lastAimSource = source
+
+        let ray = aim.ray
+        if landing.wantsCast(nowSec: time), let cast = surfaceCast {
+            landing.castDone(cast(ray), nowSec: time)
+        }
+        let targets = aimTargets?() ?? (discs: [], spheres: [])
+        let point = landing.landing(ray, discs: targets.discs, spheres: targets.spheres, nowSec: time).point
+        let inCamera = pose.rotation.conjugate.rotate(point - pose.position)
+        guard let projected = camera.viewport(cameraDirection: inCamera) else { return (nil, true) }
+        let margin: Float = 0.03
+        let clamped = Vec2(max(margin, min(1 - margin, projected.x)), max(margin, min(1 - margin, projected.y)))
+        return (clamped, clamped != projected)
+    }
+
+    private var lastAimSource: AimSource = .sight
 
     private func handleHand(_ sample: HandPoseSample?, time: Double) {
         applyTuningIfChanged()
@@ -273,6 +337,8 @@ final class FingerGunModel: ObservableObject {
         if let last = lastHandTime, sample != nil, time <= last { return }
 
         var filtered: Vec2?
+        var fingertipShown: Vec2?
+        var offscreen = false
         var rawTip: Vec2?
         var fingerDir = Vec2(0, 0)
         if let sample, sample.viewport.count == HandLandmark.count {
@@ -280,7 +346,13 @@ final class FingerGunModel: ObservableObject {
             rawTip = fingertip
             fingerDir = fingertip - sample.viewport[HandLandmark.indexMcp]
             filtered = filter.update(fingertip, at: time)
-            if appliedTuning.aimRoomSpace, let camera = roomCamera() {
+            fingertipShown = filtered
+            if appliedTuning.aimStyle == 1, let camera = roomCamera() {
+                let trigger = GunGesture.measure(sample)?.trigger ?? 0
+                let aim = fingerAim(sample, fingertip: fingertip, camera: camera, time: time, trigger: trigger)
+                if let crosshair = aim.crosshair { filtered = crosshair }
+                offscreen = aim.offscreen
+            } else if appliedTuning.aimRoomSpace, let camera = roomCamera() {
                 let trigger = GunGesture.measure(sample)?.trigger ?? 0
                 roomAim.update(
                     fingertip: fingertip, camera: camera, cameraPose: sample.worldFromCamera,
@@ -302,7 +374,7 @@ final class FingerGunModel: ObservableObject {
 
         for event in snapshot.events where event == .shot && !isCalibrating {
             let aimed = snapshot.shotAim ?? filtered ?? Vec2(0.5, 0.5)
-            let room = appliedTuning.aimRoomSpace ? roomAim.lookbackSample(nowSec: time) : nil
+            let room = Self.usesRoomAim(appliedTuning) ? roomAim.lookbackSample(nowSec: time) : nil
             fire(
                 at: aimed, muzzle: rawTip ?? filtered ?? aimed, muzzleDir: fingerDir, ray: room?.ray,
                 aimedAt: room?.timeSec ?? snapshot.shotAimSec ?? time, snapshot: snapshot)
@@ -314,6 +386,8 @@ final class FingerGunModel: ObservableObject {
         if snapshot.handAbsent {
             filter.reset()
             roomAim.reset()
+            aimSelector.reset()
+            landing.reset()
             if magazine.reload() {
                 rounds = magazine.rounds
                 lastReloadTime = time
@@ -323,6 +397,9 @@ final class FingerGunModel: ObservableObject {
         }
 
         var frame = GunLive.Frame(aim: filtered, triggerTravel: snapshot.triggerTravel)
+        if appliedTuning.aimStyle == 1, appliedTuning.aimLine { frame.fingertip = fingertipShown }
+        frame.aimOffscreen = offscreen
+        frame.source = appliedTuning.aimStyle == 1 ? lastAimSource : .sight
         if wantsDetails {
             frame.hand = sample?.viewport ?? []
             frame.measures = snapshot.measures

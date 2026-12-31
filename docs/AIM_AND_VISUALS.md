@@ -117,9 +117,10 @@ palm  = normalize(h_5 - h_0)
 d_cam = normalize( M * (0.75 * line + 0.25 * palm) )       (T) weights
 ```
 
-`M` maps MediaPipe's world axes to ARKit camera axes for the image orientation we pass in
-(`.right`). MediaPipe documents the world points as metric with the origin at the hand's
-centre but not their axes; `M` is (U) and fixed by device check D3 (§9).
+`M` maps MediaPipe's world axes to ARKit camera axes. As built, the landscape sensor buffer
+goes to MediaPipe unrotated, so its axes follow the sensor picture (x right, y down) and
+`M = diag(1, -1, -zSign)` (`FingerRay.cameraAxes`); MediaPipe does not document the sign of
+its world z, so `zSign` is `Tuning.aimFingerZSign` (+1, (U)), fixed by device check D3 (§9).
 
 Position: with the rotation taken from `M * h_i`, only the translation `t` is unknown, and
 each point gives two equations that are **linear** in `t`:
@@ -427,8 +428,8 @@ Each step on its own branch, `Core` tests first, CI green, device checks listed 
 | # | Step | Device checks | Needs the user |
 |---|---|---|---|
 | A | Muzzle fix (§5), trigger miss logging and the one-frame deep pull (§3.2 #3, #5), format logging (D0). **Built 2026-12-31** on branch `aim-step-a`: `GunNote`, `GunSnapshot.notes`/`deepPullShot` and tests in `Core`; `MuzzleFlash` cone along the finger, `TracerStreak`, smoke 20 ms later; `video_format_offered` log lines; checks in `docs/DEVICE_TEST.md` §12 | E1, D0 | — |
-| B | MediaPipe tracker behind `Tuning.handTracker`, 3D trigger measures, trigger calibration (§3, §4) | T1–T4, D7 | Yes to adding the MediaPipe package and downloading its model |
-| C | `FingerRay`, landing point, aim line, fallback, `aimStyle` switch (§2.1–2.6) | D1–D6 | — |
+| B | MediaPipe tracker behind `Tuning.handTracker`, 3D trigger measures, trigger calibration (§3, §4). **Built 2026-12-31** on branch `aim-step-b`: `Vendor/MediaPipeTasks` (MediaPipe Tasks 1.5.0's prebuilt vision frameworks only, so Xcode does not clone the whole MediaPipe repository), `tools/fetch_models.sh` (model checksum pinned, file git-ignored, run by CI), `App/Hands/MediaPipeHands.swift` (`.video` mode on the unrotated landscape buffer, points turned upright by `ViewportMapping.uprightFromSensor`), Vision as fallback, `TriggerCalibration`/`TriggerCalibrator` in `Core`, CAL TRIGGER in the debug controls (Settings entry comes with step E). Checks: `docs/DEVICE_TEST.md` §13 | T1–T4, D7 | Given 2026-12-31 |
+| C | `FingerRay`, landing point, aim line, fallback, `aimStyle` switch (§2.1–2.6). **Built 2026-12-31** on branch `aim-step-c`: `Core/Sources/Core/Gun/FingerRay.swift` (`FingerRay.solve`, `AimSourceSelector`, `LandingTracker`), the fingertip origin filter in `RoomAimFilter`, `Tuning` keys `aimStyle` (1), `aimFinger...`, `aimOrigin...`, `aimLanding...`, `aimLine`. The crosshair moves per hand result (not yet per rendered frame); in duels it lands on surfaces or 6 m, not yet on the opponent's sphere; the host's origin check of §10 is not built (the host tests shoot from 3 m away). Checks: `docs/DEVICE_TEST.md` §13 | D1–D6 | — |
 | D | AIM CHECK calibration (§2.7) | D2, D4 with and without it | — |
 | E | Camera zoom (§6) | Z1 | — |
 | F | Blender scripts, hand, dummy, target, textures, CI check (§7) | look on the phone | Yes to installing Blender and `usd-core` in the cloud session |

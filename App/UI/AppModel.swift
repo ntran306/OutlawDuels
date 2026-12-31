@@ -1,3 +1,4 @@
+import ARKit
 import AVFoundation
 import Core
 import CoreSockets
@@ -144,6 +145,23 @@ final class AppModel: ObservableObject {
                 self.coverTest.pulled(aimedAtSec: aimedAt)
             case .botDuel, .friendDuel: self.duel.handleShot(aim: aim, ray: ray, aimedAtSec: aimedAt)
             }
+        }
+        // docs/AIM_AND_VISUALS.md §2.4: what the finger ray's crosshair can land on.
+        gun.aimTargets = { [weak self] in
+            guard let self, self.game == .practiceRange else { return (discs: [], spheres: []) }
+            return (discs: self.range.liveDiscs, spheres: [])
+        }
+        gun.surfaceCast = { [weak self] ray in
+            guard let view = self?.arHolder.view else { return nil }
+            let query = ARRaycastQuery(
+                origin: CoreBridging.simd(ray.origin), direction: CoreBridging.simd(ray.direction),
+                allowing: .estimatedPlane, alignment: .any)
+            guard let hit = view.session.raycast(query).first else { return nil }
+            let m = hit.worldTransform
+            let point = Vec3(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+            return SurfaceHit(
+                point: point, normal: Vec3(m.columns.1.x, m.columns.1.y, m.columns.1.z),
+                rangeM: (point - ray.origin).length)
         }
         duel.currentScreen = { [weak self] in
             guard let self, !self.inTransition else { return nil }
