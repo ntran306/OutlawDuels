@@ -5,7 +5,9 @@ Run headless:  blender -b --factory-startup -P tools/blender/models.py -- <out_d
 Writes into <out_dir>:
   target_outlaw.usdc   plywood outlaw cut-out with the scoring rings on its chest; origin at
                        the ring centre, front facing +Z, Y up (after the turn in `finish`)
-  dummy.usdc           burlap training dummy on a spring post; origin on the floor below it
+  dummy.usdc           burlap training dummy's upper body, scoring rings on its chest; origin
+                       at the ring centre
+  dummy_base.usdc      its base and spring; origin on the floor (the app adds the post)
   hand_cocked.png      finger-gun hand outline, thumb up (calibration and briefing art)
   hand_fired.png       the same with the thumb dropped
 tools/blender/package_models.py then sets the USD stage metadata and packs each .usdc as an
@@ -188,9 +190,53 @@ def build_target(out_dir):
 
 
 # --------------------------------------------------------------------------------------------
-# Training dummy on a spring post. Head centre 1.62 m above the floor.
+# Training dummy, in two parts so the app can stand it at any height: the upper body (origin
+# at the centre of the chest rings, which match the scoring rings) and the base with its
+# spring (origin on the floor). The app joins them with a wooden post and tips everything
+# above the spring when it is hit.
 
 def build_dummy(out_dir):
+    clear()
+    bm = bmesh.new()
+    add_sphere(bm, (0, 0, 0), 1.0, scale=(0.27, 0.17, 0.32), segments=28, rings=16)
+    add_capsule(bm, (-0.22, 0, 0.16), (-0.40, 0, 0.13), 0.065)
+    add_capsule(bm, (0.22, 0, 0.16), (0.40, 0, 0.13), 0.065)
+    add_sphere(bm, (0, 0, 0.42), 0.12, segments=28, rings=16)
+    finish(bm, "Sack", "dust")
+    bm = bmesh.new()
+    add_cylinder(bm, (-0.44, 0, 0.16), (0.44, 0, 0.16), 0.03, 16)
+    finish(bm, "Crossbar", "wood")
+    bm = bmesh.new()
+    for z, r in [(-0.24, 0.21), (0.23, 0.17)]:
+        add_cylinder(bm, (0, 0, z), (0, 0, z + 0.03), r, 28)
+    add_cylinder(bm, (0, 0, 0.27), (0, 0, 0.32), 0.07, 20)
+    for x in (-0.36, 0.36):
+        add_cylinder(bm, (x - 0.015, 0, 0.135), (x + 0.015, 0, 0.135), 0.07, 20)
+    finish(bm, "Rope", "rope")
+    # Stitched X eyes on the front of the head (front is -Y).
+    bm = bmesh.new()
+    for ex in (-0.04, 0.04):
+        for angle in (math.radians(45), math.radians(-45)):
+            res = bmesh.ops.create_cube(bm, size=1.0)
+            m = (Matrix.Translation((ex, -0.117, 0.445)) @ Matrix.Rotation(angle, 4, "Y")
+                 @ Matrix.Diagonal((0.045, 0.006, 0.008, 1)))
+            place(bm, res["verts"], m)
+    finish(bm, "Eyes", "night", smooth=False)
+    # Scoring rings on the chest, the radii of RangeScene (outer 1.0, middle 0.60, bull 0.28).
+    for index, (scale, colour) in enumerate([(1.0, "cream"), (0.60, "sun"), (0.28, "ember")]):
+        bm = bmesh.new()
+        add_disc_y(bm, 0.0, 0.0, -0.172 - 0.002 * index, RING_R * scale, 0.002)
+        finish(bm, f"Ring{index}", colour, smooth=False)
+    # Hat.
+    bm = bmesh.new()
+    add_cylinder(bm, (0, 0, 0.515), (0, 0, 0.528), 0.20, 40)
+    add_cylinder(bm, (0, 0, 0.528), (0, 0, 0.63), 0.10, 32)
+    finish(bm, "Hat", "hat")
+    bm = bmesh.new()
+    add_cylinder(bm, (0, 0, 0.528), (0, 0, 0.55), 0.103, 32)
+    finish(bm, "HatBand", "ember")
+    export_usd(os.path.join(out_dir, "dummy.usdc"))
+
     clear()
     bm = bmesh.new()
     add_cylinder(bm, (0, 0, 0), (0, 0, 0.06), 0.22, 32)
@@ -201,46 +247,7 @@ def build_dummy(out_dir):
         z = 0.09 + k * 0.05
         add_cylinder(bm, (0, 0, z), (0, 0, z + 0.014), 0.07, 24)
     finish(bm, "Spring", "metal")
-    bm = bmesh.new()
-    add_cylinder(bm, (0, 0, 0.32), (0, 0, 1.02), 0.035, 16)
-    add_cylinder(bm, (-0.44, 0, 1.36), (0.44, 0, 1.36), 0.03, 16)
-    finish(bm, "Post", "wood")
-    bm = bmesh.new()
-    add_sphere(bm, (0, 0, 1.20), 1.0, scale=(0.21, 0.16, 0.30), segments=28, rings=16)
-    add_capsule(bm, (-0.17, 0, 1.36), (-0.40, 0, 1.33), 0.065)
-    add_capsule(bm, (0.17, 0, 1.36), (0.40, 0, 1.33), 0.065)
-    add_sphere(bm, (0, 0, 1.62), 0.12, segments=28, rings=16)
-    finish(bm, "Sack", "dust")
-    bm = bmesh.new()
-    for z, r in [(0.98, 0.17), (1.43, 0.13)]:
-        add_cylinder(bm, (0, 0, z), (0, 0, z + 0.03), r, 28)
-    add_cylinder(bm, (0, 0, 1.47), (0, 0, 1.52), 0.07, 20)
-    for x in (-0.36, 0.36):
-        add_cylinder(bm, (x - 0.015, 0, 1.335), (x + 0.015, 0, 1.335), 0.07, 20)
-    finish(bm, "Rope", "rope")
-    # Stitched X eyes on the front of the head (front is -Y).
-    bm = bmesh.new()
-    for ex in (-0.04, 0.04):
-        for angle in (math.radians(45), math.radians(-45)):
-            res = bmesh.ops.create_cube(bm, size=1.0)
-            m = (Matrix.Translation((ex, -0.117, 1.645)) @ Matrix.Rotation(angle, 4, "Y")
-                 @ Matrix.Diagonal((0.045, 0.006, 0.008, 1)))
-            place(bm, res["verts"], m)
-    finish(bm, "Eyes", "night", smooth=False)
-    # Rings on the chest.
-    for index, (radius, colour) in enumerate([(0.15, "cream"), (0.09, "sun"), (0.04, "ember")]):
-        bm = bmesh.new()
-        add_disc_y(bm, 0.0, 1.20, -0.162 - 0.002 * index, radius, 0.002)
-        finish(bm, f"Ring{index}", colour, smooth=False)
-    # Hat.
-    bm = bmesh.new()
-    add_cylinder(bm, (0, 0, 1.715), (0, 0, 1.728), 0.20, 40)
-    add_cylinder(bm, (0, 0, 1.728), (0, 0, 1.83), 0.10, 32)
-    finish(bm, "Hat", "hat")
-    bm = bmesh.new()
-    add_cylinder(bm, (0, 0, 1.728), (0, 0, 1.75), 0.103, 32)
-    finish(bm, "HatBand", "ember")
-    export_usd(os.path.join(out_dir, "dummy.usdc"))
+    export_usd(os.path.join(out_dir, "dummy_base.usdc"))
 
 
 # --------------------------------------------------------------------------------------------

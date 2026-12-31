@@ -57,3 +57,5 @@ App/Resources/Models/*.part
 App/Resources/Models/*.usdz
 App/Resources/Models/*.png
 build/models/
+# MediaPipe frameworks, downloaded by tools/fetch_mediapipe.sh
+Vendor/MediaPipeTasks/Frameworks/

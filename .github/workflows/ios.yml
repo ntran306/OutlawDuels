@@ -58,8 +58,7 @@ jobs:
           ls -l build/models
       - name: Pack and check for ARKit
         run: |
-          python3 -m pip install --quiet usd-core
-          python3 -c "import pxr; print('usd-core', pxr.__version__ if hasattr(pxr, '__version__') else '')"
+          python3 -m pip install --quiet usd-core==26.11
           python3 tools/blender/package_models.py build/models
       - uses: actions/upload-artifact@v4
         with:
@@ -104,6 +103,12 @@ jobs:
         run: |
           python3 tools/qr.py "OD1|192.168.1.20|7777|4294967295" code.png
           swift tools/check_qr.swift code.png "OD1|192.168.1.20|7777|4294967295"
+      - uses: actions/cache@v4
+        with:
+          path: Vendor/MediaPipeTasks/Frameworks
+          key: mediapipe-${{ hashFiles('Vendor/MediaPipeTasks/frameworks.txt') }}
+      - name: MediaPipe frameworks
+        run: bash tools/fetch_mediapipe.sh
       - name: MediaPipe hand model
         run: bash tools/fetch_models.sh
       - uses: actions/download-artifact@v4

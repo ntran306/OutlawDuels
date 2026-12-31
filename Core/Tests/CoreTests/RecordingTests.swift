@@ -256,7 +256,7 @@ private func mediaPipeHand(trigger: Float, score: Float = 0.95) -> MediaPipeHand
         #expect(abs(ViewportZoom.screen(off.point, zoom: 2).x - 0.03) < 1e-6)
         let on = ViewportZoom.clampOnScreen(Vec2(0.2, 0.5), zoom: 1, margin: 0.03)
         #expect(!on.moved)
-        #expect(on.point == Vec2(0.2, 0.5))
+        #expect(abs(on.point.x - 0.2) < 1e-6 && abs(on.point.y - 0.5) < 1e-6)
     }
 
     @Test func nearestStep() {

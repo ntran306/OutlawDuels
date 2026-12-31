@@ -4,21 +4,23 @@
 
 For each <name>.usdc in <dir>: sets the stage to Y up and metres (the geometry is already
 turned Y up by models.py), makes sure it has a default prim, packs <name>.usdz with Pixar's
-ARKit packager, runs the ARKit compliance checker, and checks the size and the bounding box
-(so a wrong up axis fails here, not on the phone). Needs the PyPI package usd-core.
+ARKit packager, runs USD's validators for packages, shading, geometry and stage metadata,
+and checks the size and the bounding box (so a wrong up axis fails here, not on the phone).
+Needs the PyPI package usd-core (26.11 checked).
 Exits 1 on any failure.
 """
 
 import os
 import sys
 
-from pxr import Gf, Usd, UsdGeom, UsdUtils
+from pxr import Usd, UsdGeom, UsdUtils, UsdValidation
 
 MAX_BYTES = 2 * 1024 * 1024
 # name -> (min, max) of the bounding box size in metres along x, y (up), z (front).
 EXPECTED = {
     "target_outlaw": ((0.55, 0.75), (0.95, 1.10), (0.02, 0.08)),
-    "dummy": ((0.85, 1.00), (1.75, 1.90), (0.30, 0.50)),
+    "dummy": ((0.85, 1.00), (0.90, 1.00), (0.30, 0.45)),
+    "dummy_base": ((0.40, 0.48), (0.30, 0.34), (0.40, 0.48)),
 }
 
 
@@ -43,13 +45,12 @@ def package(directory, name):
         return False
 
     ok = True
-    checker = UsdUtils.ComplianceChecker(arkit=True, skipARKitRootLayerCheck=False, rootPackageOnly=False)
-    checker.CheckCompliance(usdz)
-    for line in checker.GetErrors() + checker.GetFailedChecks():
-        print(f"{name}: ARKit check: {line}")
-        ok = False
-    for line in checker.GetWarnings():
-        print(f"{name}: warning: {line}")
+    context = UsdValidation.ValidationContext(
+        keywords=["UsdzValidators", "UsdShadeValidators", "UsdGeomValidators", "UsdCoreValidators"])
+    for error in context.Validate(Usd.Stage.Open(usdz)):
+        is_error = error.GetType() == UsdValidation.ValidationErrorType.Error
+        print(f"{name}: {'error' if is_error else 'note'}: {error.GetMessage()}")
+        ok = ok and not is_error
 
     size = os.path.getsize(usdz)
     print(f"{name}.usdz: {size} bytes")
