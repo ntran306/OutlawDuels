@@ -85,6 +85,11 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   on a device (U)): the host refuses poses outside 20 m (`HostDrop.poseOutOfRoom`); the
   `cameraDenied` screen and the `safety` card (Practice Range and bot duel; not yet between
   phones). The Terms of Use screen is still waiting (draft wording, no legal review).
+- First device run 2026-12-30 (the user): look and sounds liked; thumb drop late or missed at
+  times; no visible flash at the finger; wants the crosshair where the finger points, camera
+  zoom, Blender-made hand and dummy, falling targets. Plan written 2026-12-31 in
+  `docs/AIM_AND_VISUALS.md` (not built; waits for the user's go). It makes MediaPipe (0f)
+  required, for 3D hand points.
 - CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
   scarce (jobs were cancelled after 15 min of waiting).
   GitHub drops its Intel Mac runners in 2027 (notice in the 2026-12-24 run), so this must
