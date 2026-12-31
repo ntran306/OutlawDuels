@@ -184,12 +184,12 @@ private func degrees(_ a: Vec3, _ b: Vec3) -> Double {
         let finger = Vec3(1, 0, -1).normalized
         _ = s.blend(sight, nowSec: 0.1)
         s.update(fingerQuality: 0.9, nowSec: 0.1)
-        s.update(fingerQuality: 0.9, nowSec: 0.3)                    // switch at 0.3
-        let start = s.blend(finger, nowSec: 0.3)
+        #expect(s.update(fingerQuality: 0.9, nowSec: 0.35) == .finger)   // switch at 0.35
+        let start = s.blend(finger, nowSec: 0.35)
         #expect(degrees(start, sight) < 0.01)
-        let half = s.blend(finger, nowSec: 0.36)
+        let half = s.blend(finger, nowSec: 0.41)
         #expect(degrees(half, sight) > 15 && degrees(half, finger) > 15)
-        let done = s.blend(finger, nowSec: 0.42)
+        let done = s.blend(finger, nowSec: 0.48)
         #expect(degrees(done, finger) < 0.01)
     }
 }
