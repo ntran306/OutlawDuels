@@ -19,6 +19,8 @@ final class GunLive: ObservableObject {
     /// Tracker results per second and what each cost, over the last second.
     @Published fileprivate(set) var rateHz = 0.0
     @Published fileprivate(set) var costMs = 0.0
+    /// The last hand result came from MediaPipe (3D), not Vision (2D).
+    @Published fileprivate(set) var isMediaPipe = false
 }
 
 /// The finger gun on the device: takes hand samples from a `HandTracker`, smooths the
@@ -95,6 +97,7 @@ final class FingerGunModel: ObservableObject {
         self.currentTuning = currentTuning
         let tuning = currentTuning()
         appliedTuning = tuning
+        triggerCalibration = Self.loadTriggerCalibration()
         trigger = GunTrigger(config: GunTriggerConfig(tuning: tuning))
         magazineSize = tuning.gunMagSize
         magazine = Magazine(size: tuning.gunMagSize)
@@ -104,8 +107,8 @@ final class FingerGunModel: ObservableObject {
             gateSigma: tuning.gateSigma, gateMaxSkips: tuning.gateMaxSkips)
         roomAim = RoomAimFilter(config: RoomAimConfig(tuning: tuning))
 
-        pipeline.setHandMinConfidence(Float(tuning.handJointMinConf))
-        pipeline.setBodyEnabled(tuning.bodyPoseInPractice)
+        trigger.config = triggerConfig(for: tuning)
+        applyPipelineTuning(tuning)
         let hands: any HandTracker = pipeline
         hands.setHandHandler { [weak self] sample, time in
             Task { @MainActor in self?.handleHand(sample, time: time) }
@@ -152,12 +155,15 @@ final class FingerGunModel: ObservableObject {
         guard time - rateWindowStart >= 1 else { return }
         live.rateHz = Double(rateCount) / (time - rateWindowStart)
         live.costMs = pipeline.takeHandCostMs() ?? 0
+        let mediaPipe = pipeline.handTrackerIsMediaPipe()
+        if live.isMediaPipe != mediaPipe { live.isMediaPipe = mediaPipe }
         rateWindowStart = time
         rateCount = 0
         guard time - lastPerfLog >= 5 else { return }
         lastPerfLog = time
         Log.event("perf", [
             "handHz": live.rateHz, "handMs": live.costMs, "wantedHz": handHz, "heat": Double(Self.heat.rawValue),
+            "mp": live.isMediaPipe ? 1 : 0,
         ])
     }
 
@@ -166,13 +172,93 @@ final class FingerGunModel: ObservableObject {
         rounds = magazine.rounds
     }
 
+    private func applyPipelineTuning(_ tuning: Tuning) {
+        pipeline.setHandMinConfidence(Float(tuning.handJointMinConf))
+        pipeline.setBodyEnabled(tuning.bodyPoseInPractice)
+        pipeline.setHandTracker(
+            mediaPipe: tuning.handTracker == 1,
+            settings: MediaPipeHands.Settings(
+                gpu: tuning.handMpGpu, minDetect: Float(tuning.handMpMinDetect),
+                minPresence: Float(tuning.handMpMinPresence), minTracking: Float(tuning.handMpMinTracking)))
+    }
+
+    // MARK: Trigger calibration (docs/AIM_AND_VISUALS.md §3.2 #2)
+
+    static let triggerCalibrationKey = "triggerCalibration"
+    /// The player's own trigger values, or nil for the plan's fixed thresholds.
+    @Published private(set) var triggerCalibration: TriggerCalibration?
+    /// While calibrating: the phase, how far the hold is and how many drops are done.
+    @Published private(set) var calibrating: (phase: TriggerCalibrator.Phase, hold: Double, drops: Int)?
+    private var calibrator: TriggerCalibrator?
+
+    private func triggerConfig(for tuning: Tuning) -> GunTriggerConfig {
+        let base = GunTriggerConfig(tuning: tuning)
+        return triggerCalibration?.apply(to: base) ?? base
+    }
+
+    private static func loadTriggerCalibration() -> TriggerCalibration? {
+        guard let data = UserDefaults.standard.data(forKey: triggerCalibrationKey) else { return nil }
+        return try? JSONDecoder().decode(TriggerCalibration.self, from: data)
+    }
+
+    /// Hold the gun cocked, then drop the thumb three times; no shots fire meanwhile.
+    func startTriggerCalibration() {
+        calibrator = TriggerCalibrator()
+        calibrating = (.hold, 0, 0)
+        Log.event("trigger_cal_start")
+    }
+
+    func cancelTriggerCalibration() {
+        calibrator = nil
+        calibrating = nil
+    }
+
+    /// Back to the fixed thresholds of the plan.
+    func clearTriggerCalibration() {
+        UserDefaults.standard.removeObject(forKey: Self.triggerCalibrationKey)
+        triggerCalibration = nil
+        trigger.config = triggerConfig(for: appliedTuning)
+        Log.event("trigger_cal_cleared")
+    }
+
+    private func feedCalibrator(_ measures: GunMeasures?, time: Double) {
+        guard var running = calibrator else { return }
+        running.update(measures, nowSec: time)
+        calibrator = running
+        let state = (running.phase, running.holdProgress, running.dropsDone)
+        if calibrating.map({ $0.phase != state.0 || abs($0.hold - state.1) > 0.04 || $0.drops != state.2 }) ?? true {
+            calibrating = state
+        }
+        switch running.phase {
+        case .done:
+            if let result = running.result {
+                triggerCalibration = result
+                if let data = try? JSONEncoder().encode(result) {
+                    UserDefaults.standard.set(data, forKey: Self.triggerCalibrationKey)
+                }
+                trigger.config = triggerConfig(for: appliedTuning)
+                audio.play(.cock)
+                Log.event("trigger_cal_done", [
+                    "cocked": Double(result.cocked), "pulled": Double(result.pulled),
+                    "pull": Double(result.pull), "reset": Double(result.reset),
+                ])
+            }
+            calibrator = nil
+        case .failed:
+            audio.play(.dry)
+            Log.event("trigger_cal_failed")
+            calibrator = nil
+        case .hold, .drops, .inDrop:
+            break
+        }
+    }
+
     private func applyTuningIfChanged() {
         let tuning = currentTuning()
         guard tuning != appliedTuning else { return }
         appliedTuning = tuning
-        trigger.config = GunTriggerConfig(tuning: tuning)
-        pipeline.setHandMinConfidence(Float(tuning.handJointMinConf))
-        pipeline.setBodyEnabled(tuning.bodyPoseInPractice)
+        trigger.config = triggerConfig(for: tuning)
+        applyPipelineTuning(tuning)
         if !tuning.bodyPoseInPractice { sightings = [] }
         filter.setNoise(
             sigmaZ: tuning.fingertipSigmaZ, sigmaA: tuning.fingertipSigmaA,
@@ -211,8 +297,10 @@ final class FingerGunModel: ObservableObject {
         updateReadings(at: time)
 
         let snapshot = trigger.update(sample, nowSec: time, aim: filtered)
+        if calibrator != nil { feedCalibrator(snapshot.measures, time: time) }
+        let isCalibrating = calibrator != nil || calibrating.map { $0.phase != .done && $0.phase != .failed } == true
 
-        for event in snapshot.events where event == .shot {
+        for event in snapshot.events where event == .shot && !isCalibrating {
             let aimed = snapshot.shotAim ?? filtered ?? Vec2(0.5, 0.5)
             let room = appliedTuning.aimRoomSpace ? roomAim.lookbackSample(nowSec: time) : nil
             fire(

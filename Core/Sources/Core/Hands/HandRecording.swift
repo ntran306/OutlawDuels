@@ -2,7 +2,8 @@ import Foundation
 
 /// Recording format of PLAN.md §1B.6, version 1: one JSON object per line. Line 1 is a
 /// `RecordingHeader`; every further line is a `RecordingFrame`, one per hand-tracker frame,
-/// including frames where no hand was seen (`vis` = null).
+/// including frames where no hand was seen (`vis` and `mp` null). A frame carries the
+/// result of whichever tracker ran (`mp` for MediaPipe, `vis` for Apple Vision).
 
 /// Camera facts the header needs, taken from the first recorded frame.
 public struct CameraInfo: Sendable, Equatable {
@@ -100,12 +101,43 @@ public struct VisionHandRecord: Codable, Sendable, Equatable {
     }
 }
 
-/// Reserved for MediaPipe (step 0f); always null in recordings made with Vision only.
+/// MediaPipe Hand Landmarker's result for one frame (step 0f, docs/AIM_AND_VISUALS.md §4).
+/// Null in recordings made with Vision.
 public struct MediaPipeHandRecord: Codable, Sendable, Equatable {
+    /// 21 x [x, y], viewport units 0...1, origin bottom-left (points can lie off screen).
     public var vp: [[Float]]
+    /// 21 x [x, y, z]: MediaPipe's world landmarks, metres, around the hand's centre, in
+    /// MediaPipe's own axes (the shape measures only use distances, so the axes do not matter
+    /// there; the finger ray of §2.3 maps them).
     public var w: [[Float]]
+    /// Handedness score 0...1 (MediaPipe reports no other per-hand confidence).
     public var score: Float
+    /// Already corrected for the rear camera: MediaPipe assumes a mirrored selfie image.
     public var right: Bool
+
+    public init(vp: [[Float]], w: [[Float]], score: Float, right: Bool) {
+        self.vp = vp
+        self.w = w
+        self.score = score
+        self.right = right
+    }
+
+    /// The `HandPoseSample` the game uses, or nil when the record is incomplete or its score is
+    /// below `minScore`. `worldM` holds the real 3D world landmarks.
+    public func sample(timeSec: Double, pose: Pose, minScore: Float = 0) -> HandPoseSample? {
+        guard vp.count == HandLandmark.count, w.count == HandLandmark.count,
+              vp.allSatisfy({ $0.count == 2 }), w.allSatisfy({ $0.count == 3 }),
+              score >= minScore
+        else { return nil }
+        let viewport = vp.map { Vec2($0[0], $0[1]) }
+        let world = w.map { Vec3($0[0], $0[1], $0[2]) }
+        guard viewport.allSatisfy({ $0.x.isFinite && $0.y.isFinite }),
+              world.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+        else { return nil }
+        return HandPoseSample(
+            captureTimeSec: timeSec, worldFromCamera: pose, isRightHand: right, score: score,
+            viewport: viewport, worldM: world)
+    }
 }
 
 public struct RecordingFrame: Codable, Sendable, Equatable {
@@ -118,13 +150,13 @@ public struct RecordingFrame: Codable, Sendable, Equatable {
     /// AR tracking state: 0 not available, 1 limited, 2 normal.
     public var track: Int
 
-    public init(t: Double, pose: Pose, vis: VisionHandRecord?, track: Int) {
+    public init(t: Double, pose: Pose, vis: VisionHandRecord?, track: Int, mp: MediaPipeHandRecord? = nil) {
         self.t = t
         cam = [
             pose.position.x, pose.position.y, pose.position.z,
             pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w,
         ]
-        mp = nil
+        self.mp = mp
         self.vis = vis
         self.track = track
     }
@@ -142,7 +174,20 @@ public struct RecordingFrame: Codable, Sendable, Equatable {
     public func jsonLine() -> String {
         var s = "{\"t\":" + Self.number(t, 4) + ",\"cam\":["
         s += cam.map { Self.number(Double($0), 5) }.joined(separator: ",")
-        s += "],\"mp\":null,\"vis\":"
+        s += "],\"mp\":"
+        if let mp {
+            s += "{\"vp\":["
+            s += mp.vp.map { "[" + $0.map { Self.number(Double($0), 4) }.joined(separator: ",") + "]" }
+                .joined(separator: ",")
+            s += "],\"w\":["
+            s += mp.w.map { "[" + $0.map { Self.number(Double($0), 5) }.joined(separator: ",") + "]" }
+                .joined(separator: ",")
+            s += "],\"score\":" + Self.number(Double(mp.score), 3)
+            s += ",\"right\":" + (mp.right ? "true" : "false") + "}"
+        } else {
+            s += "null"
+        }
+        s += ",\"vis\":"
         if let vis {
             s += "{\"vp\":["
             s += vis.vp.map { "[" + $0.map { Self.number(Double($0), 4) }.joined(separator: ",") + "]" }
@@ -244,7 +289,9 @@ public enum HandReplay {
         let start = recording.frames.first?.t ?? 0
 
         for frame in recording.frames {
-            let sample = frame.vis?.sample(timeSec: frame.t, pose: frame.pose, viewAspect: aspect, minConfidence: minConfidence)
+            // MediaPipe's 3D points when the frame has them (step 0f), else Vision's 2D ones.
+            let sample = frame.mp?.sample(timeSec: frame.t, pose: frame.pose)
+                ?? frame.vis?.sample(timeSec: frame.t, pose: frame.pose, viewAspect: aspect, minConfidence: minConfidence)
             if sample != nil { handFrames += 1 }
             for event in trigger.update(sample, nowSec: frame.t).events {
                 switch event {

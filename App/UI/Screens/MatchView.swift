@@ -126,6 +126,13 @@ struct MatchView: View {
         .overlay {
             if isDuel { TurnHint(duel: duel) }
         }
+        .overlay {
+            if let state = gun.calibrating {
+                TriggerCalibrationCard(phase: state.phase, hold: state.hold, drops: state.drops) {
+                    gun.cancelTriggerCalibration()
+                }
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             // Self view placeholder until F5 decides its drawing (GUI.md §12 #4).
             RoundedRectangle(cornerRadius: 8)
@@ -144,9 +151,20 @@ struct MatchView: View {
                         Button("HIT ME") { vitals.takeGunHit() }
                             .buttonStyle(ThemeButtonStyle(kind: .secondary))
                             .frame(width: 120)
+                        HStack(spacing: 8) {
+                            Button("CAL TRIGGER") { gun.startTriggerCalibration() }
+                                .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                                .frame(width: 150)
+                            if gun.triggerCalibration != nil {
+                                Button("RESET") { gun.clearTriggerCalibration() }
+                                    .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                                    .frame(width: 90)
+                            }
+                        }
                     }
                     VStack(alignment: .leading, spacing: 1) {
                         GunReadout(live: gun.live, state: gun.gunState, latencyMs: gun.lastLatencyMs)
+                        Text(trackerLine)
                         if isDuel, !duel.opponentIsBot { Text("cover \(duel.cover?.label ?? "not checked")") }
                     }
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -186,6 +204,12 @@ struct MatchView: View {
         .onChange(of: vitals.hitCount) { _, _ in
             showHitTaken()
         }
+    }
+
+    /// The trigger thresholds in use (docs/AIM_AND_VISUALS.md §3.2 #2).
+    private var trackerLine: String {
+        guard let cal = gun.triggerCalibration else { return "trigger: plan values" }
+        return String(format: "trigger cal: pull %.2f reset %.2f", cal.pull, cal.reset)
     }
 
     // MARK: Recorder (PLAN.md §1B.6, §19.5)
@@ -472,7 +496,9 @@ private struct GunReadout: View {
         case .cocked: "cocked"
         case .fired: "fired"
         }
-        return String(format: "hand %.0f Hz %.0f ms  %@  lat %.0f ms", live.rateHz, live.costMs, name, latencyMs)
+        return String(
+            format: "%@ %.0f Hz %.0f ms  %@  lat %.0f ms", live.isMediaPipe ? "MP" : "VN", live.rateHz, live.costMs, name,
+            latencyMs)
     }
 
     private var measures: String {

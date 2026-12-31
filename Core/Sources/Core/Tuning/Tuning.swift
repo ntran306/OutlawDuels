@@ -91,6 +91,14 @@ public struct Tuning: Codable, Sendable, Equatable {
 
     /// Minimum Vision confidence for the wrist, index finger and middle MCP (§1B.7 uses the same 0.3).
     public var handJointMinConf: Double = 0.3
+    /// docs/AIM_AND_VISUALS.md §4: 1 = MediaPipe Hand Landmarker (3D points), 0 = Apple Vision
+    /// (2D). MediaPipe falls back to Vision by itself if it cannot start.
+    public var handTracker: Int = 1
+    /// MediaPipe delegate: true = GPU, false = CPU (D7 picks the cheaper on the iPhone 12).
+    public var handMpGpu: Bool = true
+    public var handMpMinDetect: Double = 0.5
+    public var handMpMinPresence: Double = 0.5
+    public var handMpMinTracking: Double = 0.5
     /// Length of one recording, seconds (§1B.6, §19.5).
     public var recDurationS: Double = 60
     public var recLeadInS: Double = 3

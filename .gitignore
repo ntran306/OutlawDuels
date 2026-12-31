@@ -49,3 +49,7 @@ App/Info.plist
 
 # Personal Claude Code overrides
 .claude/settings.local.json
+
+# MediaPipe hand model, downloaded by tools/fetch_models.sh
+App/Resources/Models/hand_landmarker.task
+App/Resources/Models/*.part

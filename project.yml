@@ -11,6 +11,9 @@ options:
 packages:
   Core:
     path: Core
+  # MediaPipe Tasks vision, prebuilt frameworks only (docs/AIM_AND_VISUALS.md §4).
+  MediaPipeTasks:
+    path: Vendor/MediaPipeTasks
 
 targets:
   OutlawDuels:
@@ -23,6 +26,8 @@ targets:
         product: Core
       - package: Core
         product: CoreSockets
+      - package: MediaPipeTasks
+        product: MediaPipeTasksVision
     scheme: {}
     settings:
       base:

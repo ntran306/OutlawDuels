@@ -61,6 +61,15 @@ public enum ViewportMapping {
         return Vec2(p.x, 0.5 + (p.y - 0.5) * viewAspect / imageAspect)
     }
 
+    /// A point of the rear camera's landscape sensor image (0...1, origin top-left, as
+    /// MediaPipe reports it for an unrotated buffer) in the upright portrait image (0...1,
+    /// origin bottom-left, as Vision reports it with orientation `.right`). The picture turns
+    /// a quarter clockwise: screen right is sensor up, screen down is sensor right (the same
+    /// turn as `PortraitCamera`).
+    public static func uprightFromSensor(_ p: Vec2) -> Vec2 {
+        Vec2(1 - p.y, 1 - p.x)
+    }
+
     /// The 2D stand-in for `HandPoseSample.worldM`: isotropic units of one screen height.
     public static func isotropic(_ p: Vec2, viewAspect: Float) -> Vec3 {
         Vec3(p.x * viewAspect, p.y, 0)
