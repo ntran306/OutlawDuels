@@ -197,6 +197,8 @@ networking and frame alignment (Phase 3b).
 
 Written: **Feel, effects and latency** — `docs/FEEL.md` (2026-12-23): sound variants and sources, the revolver cylinder HUD, streaks, live hints, and a shot latency budget (about 50–90 ms from thumb drop to flash and sound (U)) reached with 60 Hz hand tracking while the gun is up.
 
+Written: **Pointing aim, trigger, zoom and 3D models** — `docs/AIM_AND_VISUALS.md` (2026-12-31, after the user's first device run): the shot ray from the finger's own axis (MediaPipe 3D hand points placed by a closed-form fit) with the crosshair at the ray's landing point, 3D trigger measures and per-player calibration, the muzzle flash at the fingertip, digital camera zoom, Blender-made hand, dummy and targets with baked fall clips. Not built.
+
 Written: **GUI, theme, animations and audio** — `docs/GUI.md` (2026-11-16, "High Noon"
 direction chosen by the user; built before the remaining Phase 0 steps). Its audio list
 replaces the FletchFlow sound export of §14.1.
@@ -2000,6 +2002,7 @@ and player detection) was built before the recorder.
 | GUI pass 2, first part (§1B.9) | Built 2026-12-29: `cameraDenied` (asked with `AVCaptureDevice.requestAccess` before the camera starts; refused now or earlier shows the screen, never a black picture; Back to the briefing, or to the menu from Join or a lobby) and the `safety` card once per Practice Range or bot duel match, between the dusk and the count or standoff (Again skips it). Not yet: the card between phones, the Terms of Use screen (draft wording, no legal review). Not run on a device |
 | Rest of Phase 3b | F1 and F3 measurements, printed marker |
 | 0f, 0g | Not started |
+| First device run (2026-12-30, the user) | Look and sounds liked. Thumb drop late or missed at times; no visible flash at the finger; the crosshair should follow where the finger points. Wall check with a second person not tried. Plan for all of it: `docs/AIM_AND_VISUALS.md` |
 
 Order from here (each step only after the one before it):
 
@@ -2008,7 +2011,7 @@ Order from here (each step only after the one before it):
 | 1 | Device test of the current build: signing with the separate Apple ID (§19.2), launch, GUI pass 1, camera, F2-style rates with Vision (hand results >= 25 Hz, render >= 55 fps, no `thermalState` of serious in 10 min), the `video_format` log line | Four builds are stacked untested; signing or heat can block everything after |
 | 2 | Step 0e, the recorder, on the Vision tracker, including camera intrinsics per recording | Thresholds are then tuned on the laptop in seconds instead of one build per try |
 | 3 | Step 0g recordings; re-derive the 2D thresholds (§7.6); measure the Phase 1 detection criteria on Vision | Decides whether MediaPipe is needed at all |
-| 4 | Step 0f (MediaPipe) only if Vision fails those criteria | It is the only third-party dependency and its Swift package is unverified |
+| 4 | Step 0f (MediaPipe): **no longer conditional** (2026-12-31), because the finger ray of `docs/AIM_AND_VISUALS.md` §2 needs 3D hand points that Vision does not give. Its build order (§11 there) replaces steps 2–5 here once the user agrees | It is the only third-party dependency and its Swift package is unverified on the Intel runner |
 | 5 | Room-space aim filter (§1B.2), `ShotResolver` and effects (§1B.3), then Phase 2 | As planned |
 
 Carried into those steps: body detection must run only when another player is expected on
