@@ -53,3 +53,7 @@ App/Info.plist
 # MediaPipe hand model, downloaded by tools/fetch_models.sh
 App/Resources/Models/hand_landmarker.task
 App/Resources/Models/*.part
+# Built by the CI job models from tools/blender (docs/AIM_AND_VISUALS.md §7.1)
+App/Resources/Models/*.usdz
+App/Resources/Models/*.png
+build/models/
