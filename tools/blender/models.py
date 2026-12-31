@@ -230,7 +230,7 @@ def build_dummy(out_dir):
         finish(bm, f"Ring{index}", colour, smooth=False)
     # Hat.
     bm = bmesh.new()
-    add_cylinder(bm, (0, 0, 0.515), (0, 0, 0.528), 0.20, 40)
+    add_cylinder(bm, (0, 0, 0.510), (0, 0, 0.530), 0.20, 40)
     add_cylinder(bm, (0, 0, 0.528), (0, 0, 0.63), 0.10, 32)
     finish(bm, "Hat", "hat")
     bm = bmesh.new()
@@ -268,7 +268,7 @@ def build_hand(thumb):
     clear()
     bm = bmesh.new()
     add_box(bm, (0.0, 0.055, 0.0), (0.030, 0.100, 0.082))
-    add_capsule(bm, (0.0, -0.045, -0.004), (0.0, 0.010, -0.004), 0.028)
+    add_capsule(bm, (0.0, -0.022, -0.004), (0.0, 0.012, -0.004), 0.027)
     for i in range(3):
         add_capsule(bm, INDEX[i], INDEX[i + 1], INDEX_R[i])
     for z in CURLED:
@@ -340,10 +340,10 @@ def render_outline(obj, path):
     # Side view from +X: index finger to the right, thumb up.
     cam_data = bpy.data.cameras.new("Cam")
     cam_data.type = "ORTHO"
-    cam_data.ortho_scale = 0.27
+    cam_data.ortho_scale = 0.26
     cam = bpy.data.objects.new("Cam", cam_data)
     scene.collection.objects.link(cam)
-    target = Vector((0.0, 0.075, 0.035))
+    target = Vector((0.0, 0.082, 0.035))
     cam.location = target + Vector((0.5, 0.0, 0.0))
     cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
     scene.camera = cam

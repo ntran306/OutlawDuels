@@ -293,6 +293,20 @@ Turn the debug readout on (three-finger tap). Its first line now starts with `MP
 - [ ] At 1.5x the log's `video_format` line should read 1920 x 1440 if the phone offers it
       (§12 D0 lists what it offers). Sharp enough at 2x? ______
 
+## 15. Models and falling targets (added 2026-12-31, steps F and G)
+
+- [ ] Practice Range: the nearest target is a burlap dummy with a hat on a spring post, the
+      others are plywood outlaw cut-outs with the rings on their chest, each on a post down
+      to the floor. Do they stand on the floor, not float or sink? ______
+- [ ] Each new target rises from the ground in about half a second.
+- [ ] F1: a hit in the middle tips the target onto its back with a bounce; a hit on its left
+      or right third tips it to that side. It lies there briefly, then goes. ______
+- [ ] Five targets falling at once: render stays >= 55 fps. ______
+- [ ] Colours look flat and in the High Noon palette, not dark or shiny. ______
+- [ ] CAL TRIGGER shows a cream outline of the finger gun: thumb up while you hold it, thumb
+      down while you drop. Is it clear what to do? ______
+- [ ] If any of this is missing, the log has `model_missing` (`kind` 0 cut-out, 1 dummy).
+
 ## Results
 
 Paste numbers and notes here, or in the chat.
