@@ -667,6 +667,27 @@ private final class Match {
         #expect(match.state(1) == .alive)
     }
 
+    /// §10.4 pose sanity check: a pose more than 20 m from the origin is not taken, so that
+    /// phone counts as silent and has to come back and scan again.
+    @Test func aPoseOutsideTheRoomIsNotTaken() {
+        let match = Match()
+        let phones = match.join(2)
+        phones[1].pose = Pose(position: Vec3(0, 1.5, -19.5), rotation: .identity)
+        match.host.setPhase(.live)
+        match.run(1)
+        #expect(match.host.latestPose(of: 1)?.position.z == -19.5)
+        #expect(match.host.drops[.poseOutOfRoom, default: 0] == 0)
+
+        phones[1].pose = Pose(position: Vec3(0, 1.5, -25), rotation: .identity)
+        match.run(2.9)
+        #expect(match.host.latestPose(of: 1)?.position.z == -19.5)
+        #expect(match.host.drops[.poseOutOfRoom, default: 0] > 50)
+        #expect(match.state(1) == .alive)
+        match.run(0.3)
+        #expect(match.state(1) == .disconnected && phones[1].isClosed)
+        #expect(match.state(0) == .alive)
+    }
+
     @Test func aSilentPhoneLeavesTheLobbyAfterFifteenSeconds() {
         let match = Match()
         let phones = match.join(2)

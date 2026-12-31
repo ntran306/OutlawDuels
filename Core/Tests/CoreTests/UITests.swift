@@ -18,9 +18,10 @@ import Testing
     private var briefing: AppFlow { flow(.launchFinished, .tapPractice) }
     private var lobby: AppFlow { flow(.launchFinished, .tapHost) }
     private var join: AppFlow { flow(.launchFinished, .tapJoin, .cameraReady) }
-    private var match: AppFlow { flow(.launchFinished, .tapPractice, .tapStart, .cameraReady) }
-    private var pause: AppFlow { flow(.launchFinished, .tapPractice, .tapStart, .cameraReady, .tapPause) }
-    private var results: AppFlow { flow(.launchFinished, .tapPractice, .tapStart, .cameraReady, .roundEnded) }
+    private var safety: AppFlow { flow(.launchFinished, .tapPractice, .tapStart, .cameraReady) }
+    private var match: AppFlow { flow(.launchFinished, .tapPractice, .tapStart, .cameraReady, .tapReady) }
+    private var pause: AppFlow { flow(.launchFinished, .tapPractice, .tapStart, .cameraReady, .tapReady, .tapPause) }
+    private var results: AppFlow { flow(.launchFinished, .tapPractice, .tapStart, .cameraReady, .tapReady, .roundEnded) }
 
     @Test func startsAtLaunch() {
         let f = AppFlow()
@@ -43,7 +44,7 @@ import Testing
         #expect(briefing.game == .practiceRange)
         var f = flow(.launchFinished, .tapBotDuel)
         #expect(f.screen == .practiceBriefing && f.game == .botDuel)
-        for e in [FlowEvent.tapStart, .cameraReady, .tapPause, .tapResume, .roundEnded, .tapAgain] { _ = f.handle(e) }
+        for e in [FlowEvent.tapStart, .cameraReady, .tapReady, .tapPause, .tapResume, .roundEnded, .tapAgain] { _ = f.handle(e) }
         #expect(f.screen == .match && f.game == .botDuel)
     }
 
@@ -117,15 +118,45 @@ import Testing
         _ = f.handle(.setUseCount(true))
         #expect(f.handle(.tapStart) == FlowStep(to: .practiceBriefing, kind: .none))
         #expect(f.awaitingCamera)
-        #expect(f.handle(.cameraReady) == FlowStep(to: .countdown, kind: .dusk))
+        #expect(f.handle(.cameraReady) == FlowStep(to: .safety, kind: .dusk))
         #expect(!f.awaitingCamera)
+        #expect(f.handle(.tapReady) == FlowStep(to: .countdown, kind: .scrimOut))
     }
 
     @Test func briefingStartWithoutCountGoesToMatch() {
         var f = briefing
         _ = f.handle(.setUseCount(false))
         _ = f.handle(.tapStart)
-        #expect(f.handle(.cameraReady) == FlowStep(to: .match, kind: .dusk))
+        #expect(f.handle(.cameraReady) == FlowStep(to: .safety, kind: .dusk))
+        #expect(f.handle(.tapReady) == FlowStep(to: .match, kind: .scrimOut))
+    }
+
+    // GUI pass 2: the safety card and the camera-refused screen.
+
+    @Test func theSafetyCardComesOncePerMatchNotOnAgain() {
+        #expect(safety.screen == .safety && safety.screen.isCameraScreen)
+        #expect(step(safety, .tapLeave) == FlowStep(to: .menu, kind: .dawn))
+        #expect(step(safety, .hostLost) == FlowStep(to: .menu, kind: .dawn))
+        #expect(step(results, .tapAgain) == FlowStep(to: .match, kind: .scrimOut))
+    }
+
+    @Test func aRefusedCameraOnTheBriefingShowsTheScreenAndBackReturns() {
+        var f = briefing
+        #expect(f.handle(.cameraRefused) == nil)                // not waiting for the camera
+        _ = f.handle(.tapStart)
+        #expect(f.handle(.cameraRefused) == FlowStep(to: .cameraDenied, kind: .sunSlide))
+        #expect(!f.awaitingCamera && !f.screen.isCameraScreen && hasSkyline(f.screen))
+        #expect(f.handle(.cameraReady) == nil)                  // a late first frame changes nothing
+        #expect(f.handle(.tapBack) == FlowStep(to: .practiceBriefing, kind: .sunSlideBack))
+        #expect(f.handle(.tapStart) == FlowStep(to: .practiceBriefing, kind: .none))
+    }
+
+    @Test func aRefusedCameraOnJoinOrInALobbyLeadsBackToTheMenu() {
+        for var f in [menu, lobby] {
+            _ = f.handle(f.screen == .menu ? .tapJoin : .matchStarted)
+            #expect(f.handle(.cameraRefused) == FlowStep(to: .cameraDenied, kind: .sunSlide))
+            #expect(f.handle(.tapBack) == FlowStep(to: .menu, kind: .sunSlideBack))
+        }
     }
 
     @Test func lobbyBackToMenu() {
@@ -175,6 +206,7 @@ import Testing
         _ = f.handle(.setUseCount(true))
         _ = f.handle(.tapStart)
         _ = f.handle(.cameraReady)
+        _ = f.handle(.tapReady)
         #expect(f.handle(.countdownFinished) == FlowStep(to: .match, kind: .cut))
     }
 
@@ -248,7 +280,7 @@ import Testing
             .launchFinished, .tapPractice, .tapBotDuel, .tapHost, .tapJoin, .tapSettings, .tapBack, .tapStart, .cameraReady,
             .countdownFinished, .roundEnded, .tapAgain, .tapMenu, .tapPause, .tapResume, .tapLeave, .allSynced,
             .died, .respawned, .hostLost, .codeScanned,
-            .matchStarted, .backToLobby, .realign, .tapRejoin,
+            .matchStarted, .backToLobby, .realign, .tapRejoin, .cameraRefused, .tapReady,
         ]
         let allowed: [(AppFlow, [FlowEvent])] = [
             (AppFlow(), [.launchFinished]),
@@ -260,6 +292,8 @@ import Testing
             (pause, [.tapResume, .tapSettings, .tapLeave, .hostLost, .realign, .roundEnded, .died]),
             (results, [.tapAgain, .tapMenu, .hostLost, .allSynced, .backToLobby]),
             (join, [.codeScanned, .tapBack, .hostLost]),
+            (safety, [.tapReady, .tapLeave, .hostLost]),
+            (flow(.launchFinished, .tapPractice, .tapStart, .cameraRefused), [.tapBack]),
         ]
         for (f, ok) in allowed {
             for e in all where !ok.contains(e) {

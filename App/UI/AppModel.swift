@@ -1,3 +1,4 @@
+import AVFoundation
 import Core
 import CoreSockets
 import SwiftUI
@@ -178,7 +179,7 @@ final class AppModel: ObservableObject {
         playSound(for: event)
 
         if step.kind == .none {
-            startCamera()
+            startCameraIfAllowed()
             return
         }
         inTransition = true
@@ -202,7 +203,7 @@ final class AppModel: ObservableObject {
             audio.play(.uiWhoosh)
         case .tapBack, .tapResume, .tapLeave, .tapMenu, .hostLost, .backToLobby:
             audio.play(.uiBack)
-        case .tapStart, .tapAgain, .matchStarted, .codeScanned:
+        case .tapStart, .tapAgain, .matchStarted, .codeScanned, .tapReady:
             audio.play(.uiConfirm)
         case .tapPause:
             audio.play(.uiTap)
@@ -257,7 +258,7 @@ final class AppModel: ObservableObject {
     private func updateDuel(from: Screen, to: Screen) {
         switch (from, to) {
         case (_, .countdown): duel.begin(useCount: true)
-        case (.practiceBriefing, .match), (.results, .match): duel.begin(useCount: false)
+        case (.practiceBriefing, .match), (.safety, .match), (.results, .match): duel.begin(useCount: false)
         case (.match, .pause): duel.pause()
         case (.pause, .match): duel.resume()
         case (_, .menu): duel.end()
@@ -420,6 +421,36 @@ final class AppModel: ObservableObject {
 
     // MARK: Camera start (GUI.md §6 dusk: first frame or 1500 ms)
 
+    /// Asks for the camera the first time; a refusal, now or earlier, shows `cameraDenied`
+    /// instead of a black picture (PLAN.md §1B.9).
+    private func startCameraIfAllowed() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            startCamera()
+        case .notDetermined:
+            Task { [weak self] in
+                let allowed = await AVCaptureDevice.requestAccess(for: .video)
+                guard let self else { return }
+                if allowed {
+                    self.startCamera()
+                } else {
+                    Log.message("camera_refused", "asked")
+                    self.send(.cameraRefused)
+                }
+            }
+        default:
+            Log.message("camera_refused", "settings")
+            send(.cameraRefused)
+        }
+    }
+
+    /// Open Settings on the camera-refused screen: the app's own page there.
+    func openAppSettings() {
+        audio.play(.uiTap)
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
     private func startCamera() {
         gun.reset()
         gun.refill()
@@ -524,7 +555,7 @@ final class AppModel: ObservableObject {
         updateGame(from: previousScreen, to: to)
         switch to {
         case .join: gun.pipeline.setMode(.scan)
-        case .sync, .pause, .settings, .dead, .results:
+        case .sync, .pause, .settings, .dead, .results, .cameraDenied, .safety:
             // Nobody can shoot here (PLAN.md §10.8).
             gun.pipeline.setMode(.idle)
             gun.reset()

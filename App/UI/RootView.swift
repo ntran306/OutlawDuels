@@ -76,6 +76,8 @@ struct RootView: View {
             }
         case .dead: DeadView(duel: model.duel)
         case .sync: SyncView(model: model, duel: model.duel)
+        case .cameraDenied: CameraDeniedView(model: model)
+        case .safety: SafetyCardView(model: model)
         }
     }
 }

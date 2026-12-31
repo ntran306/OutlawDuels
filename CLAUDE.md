@@ -81,6 +81,10 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   without a scan, and everything by TCP when datagrams do not get through
   (`MessageLink.streamOnly`). Hand detection follows `HandRate` (60/30/15 Hz, less when hot) and
   is off where nobody can shoot; its cost is in the debug readout and the `perf` log line.
+- 20 m pose check and GUI pass 2 first part (2026-12-29, branch `gui-pass2-safety`, not run
+  on a device (U)): the host refuses poses outside 20 m (`HostDrop.poseOutOfRoom`); the
+  `cameraDenied` screen and the `safety` card (Practice Range and bot duel; not yet between
+  phones). The Terms of Use screen is still waiting (draft wording, no legal review).
 - CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
   scarce (jobs were cancelled after 15 min of waiting).
   GitHub drops its Intel Mac runners in 2027 (notice in the 2026-12-24 run), so this must

@@ -35,6 +35,10 @@ public enum HostDrop: String, Sendable, CaseIterable {
     case wrongSender
     /// A type only a host sends, or a second hello on one connection.
     case unexpected
+    /// A pose more than `NetConfig.poseMaxRadiusM` from the shared frame's origin: that phone
+    /// is not aligned with the room (§10.4 pose sanity check). Non-numbers never get this far;
+    /// the codec refuses them.
+    case poseOutOfRoom
 }
 
 /// The host's side of a match (PLAN.md §10.5): the only authority on who plays, health and
@@ -324,6 +328,12 @@ public final class MatchHost {
             guard pose.playerId == id else { return count(.wrongSender) }
             // Sent before its phone heard that the round is over.
             guard phase != .lobby else { return }
+            // §10.4: a phone whose pose lies outside the room is not aligned. Its poses are
+            // not kept, so it is not synced, not hittable, and after `poseSilentSec` in a
+            // round it is dropped and comes back through a reconnect and a new scan.
+            guard pose.position.length <= config.poseMaxRadiusM else {
+                return count(.poseOutOfRoom)
+            }
             let isNews = slots[Int(id)]?.isSynced == false
             slots[Int(id)]?.latestPose = pose
             slots[Int(id)]?.poses.add(pose)
