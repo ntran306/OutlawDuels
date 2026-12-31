@@ -83,6 +83,13 @@ final class AppModel: ObservableObject {
             gun.wantsDetails = debugOverlay
         }
     }
+    /// Digital camera zoom (docs/AIM_AND_VISUALS.md §6), one of `ViewportZoom.steps`.
+    @Published var cameraZoom: Float {
+        didSet {
+            UserDefaults.standard.set(Double(cameraZoom), forKey: Self.zoomKey)
+            gun.zoom = cameraZoom
+        }
+    }
     /// The Practice Range's "3-2-1 count" toggle; it is the whole vote there (GUI.md §7.1).
     @Published var practiceCount: Bool {
         didSet {
@@ -95,6 +102,7 @@ final class AppModel: ObservableObject {
     var game: GameKind { flow.game }
 
     private static let debugKey = "debugOverlay"
+    private static let zoomKey = "cameraZoom"
     private static let practiceCountKey = "practiceCount"
     private static let nameKey = "playerName"
 
@@ -125,9 +133,11 @@ final class AppModel: ObservableObject {
             holder: arHolder, audio: audioPlayer, gun: gun, vitals: vitals, tuning: { devClient.tuning })
         coverTest = CoverTest(holder: arHolder, gun: gun, tuning: { devClient.tuning })
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
+        cameraZoom = ViewportZoom.step(nearest: Float(defaults.object(forKey: Self.zoomKey) as? Double ?? 1))
         practiceCount = useCount
         playerName = PlayerName.clean(defaults.string(forKey: Self.nameKey) ?? "")
         gun.wantsDetails = debugOverlay
+        gun.zoom = cameraZoom
         _ = flow.handle(.setUseCount(useCount))
 
         var fonts: [String: Double] = [:]

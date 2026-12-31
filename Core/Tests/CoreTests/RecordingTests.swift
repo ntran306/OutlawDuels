@@ -233,3 +233,35 @@ private func mediaPipeHand(trigger: Float, score: Float = 0.95) -> MediaPipeHand
         }
     }
 }
+
+@Suite struct ViewportZoomTests {
+    @Test func theCentreStaysAndEdgesMoveOut() {
+        #expect(ViewportZoom.screen(Vec2(0.5, 0.5), zoom: 2) == Vec2(0.5, 0.5))
+        #expect(ViewportZoom.screen(Vec2(0.75, 0.25), zoom: 2) == Vec2(1.0, 0.0))
+        #expect(ViewportZoom.screen(Vec2(0.3, 0.9), zoom: 1) == Vec2(0.3, 0.9))
+    }
+
+    @Test func viewportUndoesScreen() {
+        for zoom: Float in ViewportZoom.steps {
+            let p = Vec2(0.31, 0.72)
+            let back = ViewportZoom.viewport(screen: ViewportZoom.screen(p, zoom: zoom), zoom: zoom)
+            #expect(abs(back.x - p.x) < 1e-6 && abs(back.y - p.y) < 1e-6)
+        }
+    }
+
+    @Test func clampingHappensOnTheZoomedScreen() {
+        // At 2x, viewport 0.2 is screen -0.1: off the screen, pulled to the margin.
+        let off = ViewportZoom.clampOnScreen(Vec2(0.2, 0.5), zoom: 2, margin: 0.03)
+        #expect(off.moved)
+        #expect(abs(ViewportZoom.screen(off.point, zoom: 2).x - 0.03) < 1e-6)
+        let on = ViewportZoom.clampOnScreen(Vec2(0.2, 0.5), zoom: 1, margin: 0.03)
+        #expect(!on.moved)
+        #expect(on.point == Vec2(0.2, 0.5))
+    }
+
+    @Test func nearestStep() {
+        #expect(ViewportZoom.step(nearest: 1.3) == 1.25)
+        #expect(ViewportZoom.step(nearest: 9) == 2.0)
+        #expect(ViewportZoom.step(nearest: 0) == 1.0)
+    }
+}

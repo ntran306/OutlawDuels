@@ -334,11 +334,13 @@ struct MatchView: View {
                 // People: a disc in the player colour above each neck (PLAN.md §1B.8).
                 // In a duel the mark comes from the other phone's pose instead (`PersonScene`).
                 ForEach(Array((isDuel ? [] : gun.sightings).enumerated()), id: \.offset) { _, sighting in
-                    PlayerMarker(sighting: sighting, color: Theme.playerColors[otherColorIndex], width: w, height: h)
+                    PlayerMarker(
+                        sighting: sighting, color: Theme.playerColors[otherColorIndex], width: w, height: h,
+                        zoom: model.cameraZoom)
                 }
 
                 // Hand landmarks, only with the debug readout on.
-                if model.debugOverlay { HandLayer(live: gun.live) }
+                if model.debugOverlay { HandLayer(live: gun.live, zoom: model.cameraZoom) }
 
                 // Shot effects (docs/AIM_AND_VISUALS.md §5): a streak from the fingertip to the
                 // aimed point, the impact there, flash and smoke out of the fingertip.
@@ -373,7 +375,7 @@ struct MatchView: View {
                         .offset(y: -30)
                 }
 
-                Reticle(live: gun.live, isCocked: gun.gunState == .cocked, width: w, height: h)
+                Reticle(live: gun.live, isCocked: gun.gunState == .cocked, width: w, height: h, zoom: model.cameraZoom)
                     .offset(y: recoil)
             }
             .frame(width: w, height: h)
@@ -382,8 +384,10 @@ struct MatchView: View {
         .allowsHitTesting(false)
     }
 
+    /// A viewport point on the screen, with the camera zoom of docs/AIM_AND_VISUALS.md §6.
     private func point(_ p: Vec2, _ w: CGFloat, _ h: CGFloat) -> CGPoint {
-        CGPoint(x: CGFloat(p.x) * w, y: (1 - CGFloat(p.y)) * h)
+        let s = ViewportZoom.screen(p, zoom: model.cameraZoom)
+        return CGPoint(x: CGFloat(s.x) * w, y: (1 - CGFloat(s.y)) * h)
     }
 
     private var status: some View {
@@ -451,15 +455,21 @@ private struct Reticle: View {
     let isCocked: Bool
     let width: CGFloat
     let height: CGFloat
+    var zoom: Float = 1
+
+    private func screen(_ p: Vec2) -> CGPoint {
+        let s = ViewportZoom.screen(p, zoom: zoom)
+        return CGPoint(x: CGFloat(s.x) * width, y: (1 - CGFloat(s.y)) * height)
+    }
 
     var body: some View {
         let aim = live.frame.aim ?? Vec2(0.5, 0.5)
-        let aimPoint = CGPoint(x: CGFloat(aim.x) * width, y: (1 - CGFloat(aim.y)) * height)
+        let aimPoint = screen(aim)
         ZStack {
             // docs/AIM_AND_VISUALS.md §2.4: the line out of the finger to where it lands.
             if isCocked, let tip = live.frame.fingertip, live.frame.aim != nil {
                 Path { path in
-                    path.move(to: CGPoint(x: CGFloat(tip.x) * width, y: (1 - CGFloat(tip.y)) * height))
+                    path.move(to: screen(tip))
                     path.addLine(to: aimPoint)
                 }
                 .stroke(Theme.hudWhite.opacity(0.35), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 6]))
@@ -490,9 +500,10 @@ private struct Reticle: View {
 
 private struct HandLayer: View {
     @ObservedObject var live: GunLive
+    var zoom: Float = 1
 
     var body: some View {
-        HandDots(points: live.frame.hand).fill(Theme.hudWhite.opacity(0.7))
+        HandDots(points: live.frame.hand.map { ViewportZoom.screen($0, zoom: zoom) }).fill(Theme.hudWhite.opacity(0.7))
     }
 }
 
@@ -530,16 +541,18 @@ private struct PlayerMarker: View {
     let color: Color
     let width: CGFloat
     let height: CGFloat
+    var zoom: Float = 1
 
     var body: some View {
-        let shoulders = CGFloat(sighting.shoulderWidth) * width
+        let shoulders = CGFloat(sighting.shoulderWidth) * width * CGFloat(zoom)
+        let anchor = ViewportZoom.screen(sighting.anchor, zoom: zoom)
         let size = min(44, max(16, shoulders * 0.5))
         let lift = max(34, shoulders * 0.9)
         Circle()
             .fill(color)
             .frame(width: size, height: size)
             .hudShadow()
-            .position(x: CGFloat(sighting.anchor.x) * width, y: (1 - CGFloat(sighting.anchor.y)) * height - lift)
+            .position(x: CGFloat(anchor.x) * width, y: (1 - CGFloat(anchor.y)) * height - lift)
     }
 }
 

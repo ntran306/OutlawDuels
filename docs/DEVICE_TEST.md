@@ -282,6 +282,17 @@ Turn the debug readout on (three-finger tap). Its first line now starts with `MP
 - [ ] Compare with the old aim: `aimStyle` 0 in `tools/tuning.json` (crosshair on the
       fingertip). Which feels better? ______
 
+## 14. Camera zoom (added 2026-12-31, step E)
+
+- [ ] Settings shows CAMERA ZOOM with 1x, 1.25x, 1.5x and 2x. Pick 1.5x and start the
+      Practice Range: the picture is bigger and the targets still sit where they belong.
+- [ ] Z1: at 1.5x and at 2x, 20 shots at a target 3 m away: impacts land on the crosshair
+      (D2 again). ______ Render fps at 2x ______ (target >= 55).
+- [ ] With the finger ray, the hand can sit below the picture's edge and the crosshair still
+      follows where the finger points. ______
+- [ ] At 1.5x the log's `video_format` line should read 1920 x 1440 if the phone offers it
+      (§12 D0 lists what it offers). Sharp enough at 2x? ______
+
 ## Results
 
 Paste numbers and notes here, or in the chat.

@@ -95,6 +95,8 @@ final class FingerGunModel: ObservableObject {
     var aimTargets: (@MainActor () -> (discs: [TargetDisc], spheres: [TargetSphere]))?
     /// An ARKit raycast against real surfaces along a ray (§2.4); nil when it found none.
     var surfaceCast: (@MainActor (Ray) -> SurfaceHit?)?
+    /// The camera zoom of docs/AIM_AND_VISUALS.md §6, for keeping the crosshair on screen.
+    var zoom: Float = 1
     private var lastHandTime: Double?
     private var lastSightingTime = 0.0
     private var lastReloadTime = -Double.infinity
@@ -324,9 +326,9 @@ final class FingerGunModel: ObservableObject {
         let point = landing.landing(ray, discs: targets.discs, spheres: targets.spheres, nowSec: time).point
         let inCamera = pose.rotation.conjugate.rotate(point - pose.position)
         guard let projected = camera.viewport(cameraDirection: inCamera) else { return (nil, true) }
-        let margin: Float = 0.03
-        let clamped = Vec2(max(margin, min(1 - margin, projected.x)), max(margin, min(1 - margin, projected.y)))
-        return (clamped, clamped != projected)
+        // Clamped on the screen as drawn, zoom included (§6).
+        let clamped = ViewportZoom.clampOnScreen(projected, zoom: zoom, margin: 0.03)
+        return (clamped.point, clamped.moved)
     }
 
     private var lastAimSource: AimSource = .sight
