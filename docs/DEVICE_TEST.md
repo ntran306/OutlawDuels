@@ -228,6 +228,24 @@ Needs one bystander, without a phone, and a doorway. Debug readout on, dev serve
 
 Each shot also goes to the log as `cover_pull`, so the numbers can be tuned afterwards.
 
+## 12. Flash, tracer and missed thumb drops (added 2026-12-31, `docs/AIM_AND_VISUALS.md` step A)
+
+- [ ] D0: the log has one `video_format_offered` line per format the phone offers. List the
+      sizes and rates (for the zoom setting): ______. `video_format` still reads 1280 x 720 @ 60.
+- [ ] E1: each shot shows a cone of fire coming out of the fingertip, pointing the way the
+      finger points, then smoke rising from the fingertip, a short streak out to the
+      crosshair and the impact there. Is the flash clearly at the finger, apart from the
+      impact? ______ Too big, too small, too long? ______
+- [ ] A hard thumb drop (thumb right down on the finger) fires on its first frame: the
+      `shot` log line has `deep` 1. Out of 20 hard drops, how many have `deep` 1? ______
+- [ ] Miss lines: do 20 drops the way that sometimes fails. For each one that does not fire,
+      the log should show why:
+      - `near_pull` (the thumb came down but stopped just short; `lowest` is how low it got,
+        `pull` is the threshold),
+      - `lost_cocked` (`reason` 0 = the gun shape was lost, 1 = the hand left the view),
+      - `rejected_run` (several frames in a row the tracker was unsure of the hand).
+      Misses ______ of 20; lines seen: ______. Send the log; these numbers set step B.
+
 ## Results
 
 Paste numbers and notes here, or in the chat.

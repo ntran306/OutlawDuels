@@ -93,21 +93,21 @@ func makeHand(
         var g = GunTrigger()
         var t = 0.0
         _ = feed(&g, &t, frames: 3, trigger: 0.68)
-        #expect(feed(&g, &t, frames: 1, trigger: 0.18).isEmpty)
-        #expect(feed(&g, &t, frames: 1, trigger: 0.18) == [.shot])
+        #expect(feed(&g, &t, frames: 1, trigger: 0.25).isEmpty)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.25) == [.shot])
         #expect(g.state == .fired)
         // Holding the thumb down fires nothing more.
-        #expect(feed(&g, &t, frames: 10, trigger: 0.18).isEmpty)
+        #expect(feed(&g, &t, frames: 10, trigger: 0.25).isEmpty)
         // Thumb back up: 2 frames re-cock (well past 150 ms since the shot).
         #expect(feed(&g, &t, frames: 2, trigger: 0.68) == [.cock])
-        #expect(feed(&g, &t, frames: 2, trigger: 0.18) == [.shot])
+        #expect(feed(&g, &t, frames: 2, trigger: 0.25) == [.shot])
     }
 
     @Test func recockWaitsForMinRefireTime() {
         var g = GunTrigger()
         var t = 0.0
         _ = feed(&g, &t, frames: 3, trigger: 0.68)
-        _ = feed(&g, &t, frames: 2, trigger: 0.18)      // shot on the 2nd frame
+        _ = feed(&g, &t, frames: 2, trigger: 0.25)      // shot on the 2nd frame
         // 2 cocked frames arrive 33 and 67 ms after the shot: too early (< 150 ms).
         #expect(feed(&g, &t, frames: 2, trigger: 0.68).isEmpty)
         #expect(g.state == .fired)
@@ -127,9 +127,9 @@ func makeHand(
         var g = GunTrigger()
         var t = 0.0
         _ = feed(&g, &t, frames: 3, trigger: 0.68)
-        _ = feed(&g, &t, frames: 1, trigger: 0.18)
+        _ = feed(&g, &t, frames: 1, trigger: 0.25)
         _ = feed(&g, &t, frames: 1, trigger: 0.68)
-        #expect(feed(&g, &t, frames: 1, trigger: 0.18).isEmpty)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.25).isEmpty)
         #expect(g.state == .cocked)
     }
 
@@ -162,9 +162,9 @@ func makeHand(
         var t = 0.0
         _ = feed(&g, &t, frames: 3, trigger: 0.68)
         let first = t
-        _ = g.update(makeHand(trigger: 0.18, t: t), nowSec: t)
+        _ = g.update(makeHand(trigger: 0.25, t: t), nowSec: t)
         t += dt
-        let snap = g.update(makeHand(trigger: 0.18, t: t), nowSec: t)
+        let snap = g.update(makeHand(trigger: 0.25, t: t), nowSec: t)
         #expect(snap.events == [.shot])
         #expect(snap.pullStartSec == first)
     }
@@ -173,14 +173,14 @@ func makeHand(
         var off = GunTrigger()
         var t = 0.0
         _ = feed(&off, &t, frames: 3, trigger: 0.68)
-        #expect(feed(&off, &t, frames: 1, trigger: 0.18).isEmpty)
+        #expect(feed(&off, &t, frames: 1, trigger: 0.25).isEmpty)
 
         var config = GunTriggerConfig()
         config.fastPullDrop = 0.20
         var on = GunTrigger(config: config)
         t = 0
         _ = feed(&on, &t, frames: 3, trigger: 0.68)
-        #expect(feed(&on, &t, frames: 1, trigger: 0.18) == [.shot])
+        #expect(feed(&on, &t, frames: 1, trigger: 0.25) == [.shot])
     }
 
     @Test func fastPullIgnoresSlowDropsAndOldFrames() {
@@ -196,7 +196,7 @@ func makeHand(
         t = 0
         _ = feed(&gap, &t, frames: 3, trigger: 0.68)
         t += 0.15
-        #expect(feed(&gap, &t, frames: 1, trigger: 0.18).isEmpty)
+        #expect(feed(&gap, &t, frames: 1, trigger: 0.25).isEmpty)
     }
 
     @Test func noHandForOver300msDropsToNoneAndReportsAbsent() {
@@ -221,9 +221,9 @@ func makeHand(
         var g = GunTrigger()
         var t = 0.0
         _ = feed(&g, &t, frames: 3, trigger: 0.68)
-        _ = feed(&g, &t, frames: 1, trigger: 0.18)
+        _ = feed(&g, &t, frames: 1, trigger: 0.25)
         #expect(feed(&g, &t, frames: 3, trigger: 2.5).isEmpty)   // spike: pull count kept
-        #expect(feed(&g, &t, frames: 1, trigger: 0.18) == [.shot])
+        #expect(feed(&g, &t, frames: 1, trigger: 0.25) == [.shot])
     }
 
     @Test func shotAimsFromTheLastFullyCockedSample() {
@@ -232,9 +232,9 @@ func makeHand(
         let steady = Vec2(0.40, 0.60)
         let jerked = Vec2(0.45, 0.50)
         _ = feed(&g, &t, frames: 5, trigger: 0.68, aim: steady)
-        var snap = g.update(makeHand(trigger: 0.18, aim: jerked, t: t), nowSec: t)
+        var snap = g.update(makeHand(trigger: 0.25, aim: jerked, t: t), nowSec: t)
         t += dt
-        snap = g.update(makeHand(trigger: 0.18, aim: jerked, t: t), nowSec: t)
+        snap = g.update(makeHand(trigger: 0.25, aim: jerked, t: t), nowSec: t)
         #expect(snap.events == [.shot])
         #expect(snap.shotAim == steady)
     }
@@ -247,9 +247,9 @@ func makeHand(
             _ = g.update(makeHand(trigger: 0.68, t: t), nowSec: t, aim: filtered)
             t += dt
         }
-        _ = g.update(makeHand(trigger: 0.18, t: t), nowSec: t, aim: Vec2(0.9, 0.9))
+        _ = g.update(makeHand(trigger: 0.25, t: t), nowSec: t, aim: Vec2(0.9, 0.9))
         t += dt
-        let snap = g.update(makeHand(trigger: 0.18, t: t), nowSec: t, aim: Vec2(0.9, 0.9))
+        let snap = g.update(makeHand(trigger: 0.25, t: t), nowSec: t, aim: Vec2(0.9, 0.9))
         #expect(snap.shotAim == filtered)
     }
 
@@ -263,6 +263,128 @@ func makeHand(
         #expect(cocked.triggerTravel == 0)
         #expect(abs(half.triggerTravel - 0.5) < 1e-4)
         #expect(pulled.triggerTravel == 1)
+    }
+
+    // docs/AIM_AND_VISUALS.md §3.2: deep pull and the notes that explain a missed drop.
+    // 0.25 above is "pulled but not deep"; 0.15 is deep.
+
+    @Test func aDeepPullFiresOnOneFrame() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        let snap = g.update(makeHand(trigger: 0.15, t: t), nowSec: t)
+        #expect(snap.events == [.shot])
+        #expect(snap.deepPullShot)
+        #expect(snap.pullStartSec == t)
+    }
+
+    @Test func aShallowPullStillNeedsTwoFramesAndIsNotCalledDeep() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.25).isEmpty)
+        let snap = g.update(makeHand(trigger: 0.25, t: t), nowSec: t)
+        #expect(snap.events == [.shot])
+        #expect(!snap.deepPullShot)
+    }
+
+    @Test func deepPullZeroIsOff() {
+        var config = GunTriggerConfig()
+        config.deepPull = 0
+        var g = GunTrigger(config: config)
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.05).isEmpty)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.05) == [.shot])
+    }
+
+    @Test func deepPullComesFromTuning() {
+        var tuning = Tuning()
+        tuning.gunDeepPull = 0.12
+        tuning.gunNearPullBand = 0.05
+        tuning.gunNearPullMs = 200
+        tuning.gunRejectRunFrames = 7
+        let config = GunTriggerConfig(tuning: tuning)
+        #expect(abs(config.deepPull - 0.12) < 1e-6)
+        #expect(abs(config.nearPullBand - 0.05) < 1e-6)
+        #expect(abs(config.nearPullSec - 0.2) < 1e-9)
+        #expect(config.rejectRunFrames == 7)
+        #expect(abs(GunTriggerConfig(tuning: Tuning()).deepPull - 0.22) < 1e-6)
+    }
+
+    @Test func aNearPullIsNotedOnceAfter100ms() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        var notes: [GunNote] = []
+        var events: [GunEvent] = []
+        for _ in 0..<12 {            // 0.33 = 0.03 above the pull threshold, 400 ms
+            let snap = g.update(makeHand(trigger: 0.33, t: t), nowSec: t)
+            notes += snap.notes
+            events += snap.events
+            t += dt
+        }
+        #expect(notes == [.nearPull])
+        #expect(events.isEmpty)
+        #expect(g.lowestSinceCock < 0.34)
+    }
+
+    @Test func passingThroughTheBandQuicklyIsNotANearPull() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        var notes: [GunNote] = []
+        for trigger: Float in [0.36, 0.33, 0.25, 0.25] {
+            notes += g.update(makeHand(trigger: trigger, t: t), nowSec: t).notes
+            t += dt
+        }
+        #expect(notes.isEmpty)
+        #expect(g.state == .fired)
+    }
+
+    @Test func aNearPullCanBeNotedAgainAfterTheNextCock() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        var count = 0
+        for _ in 0..<6 { count += g.update(makeHand(trigger: 0.33, t: t), nowSec: t).notes.count; t += dt }
+        _ = feed(&g, &t, frames: 2, trigger: 0.25)       // shot
+        _ = feed(&g, &t, frames: 6, trigger: 0.68)       // re-cocked
+        for _ in 0..<6 { count += g.update(makeHand(trigger: 0.33, t: t), nowSec: t).notes.count; t += dt }
+        #expect(count == 2)
+    }
+
+    @Test func losingTheGunWhileCockedSaysWhy() {
+        var shape = GunTrigger()
+        var t = 0.0
+        _ = feed(&shape, &t, frames: 3, trigger: 0.68)
+        var notes: [GunNote] = []
+        for _ in 0..<6 { notes += shape.update(makeHand(trigger: 0.68, curl: 1.9, t: t), nowSec: t).notes; t += dt }
+        #expect(notes == [.lostCockedShape])
+
+        var hand = GunTrigger()
+        t = 0
+        _ = feed(&hand, &t, frames: 3, trigger: 0.68)
+        #expect(hand.update(nil, nowSec: t + 0.4).notes == [.lostCockedHand])
+    }
+
+    @Test func losingTheGunAfterAShotIsNotNoted() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        _ = feed(&g, &t, frames: 2, trigger: 0.25)
+        #expect(g.state == .fired)
+        #expect(g.update(nil, nowSec: t + 0.4).notes.isEmpty)
+    }
+
+    @Test func aRunOfRejectedFramesWhileCockedIsNotedOnce() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        var notes: [GunNote] = []
+        for _ in 0..<9 { notes += g.update(makeHand(trigger: 2.5, t: t), nowSec: t).notes; t += dt }
+        #expect(notes == [.rejectedRun])
+        #expect(g.state == .cocked)
     }
 }
 

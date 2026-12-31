@@ -34,8 +34,12 @@ final class FingerGunModel: ObservableObject {
     @Published private(set) var rounds: Int
     /// Where the last shot was aimed (lookback point) and its running number; drives the effects.
     @Published private(set) var lastShotAim = Vec2(0.5, 0.5)
-    /// Where the finger was when the last shot left; the muzzle flash is drawn here.
+    /// Where the index fingertip was when the last shot left (the raw point, not the aim):
+    /// the muzzle flash is drawn here (docs/AIM_AND_VISUALS.md §5).
     @Published private(set) var lastShotMuzzle = Vec2(0.5, 0.5)
+    /// The index finger's direction on screen at that shot (knuckle to tip, viewport units,
+    /// not normalised; zero when unknown). The flash points along it.
+    @Published private(set) var lastShotMuzzleDir = Vec2(0, 0)
     /// Running number of dry fires; a change shakes the pip row.
     @Published private(set) var dryCount = 0
     @Published private(set) var shotCount = 0
@@ -183,8 +187,12 @@ final class FingerGunModel: ObservableObject {
         if let last = lastHandTime, sample != nil, time <= last { return }
 
         var filtered: Vec2?
+        var rawTip: Vec2?
+        var fingerDir = Vec2(0, 0)
         if let sample, sample.viewport.count == HandLandmark.count {
             let fingertip = sample.viewport[HandLandmark.indexTip]
+            rawTip = fingertip
+            fingerDir = fingertip - sample.viewport[HandLandmark.indexMcp]
             filtered = filter.update(fingertip, at: time)
             if appliedTuning.aimRoomSpace, let camera = roomCamera() {
                 let trigger = GunGesture.measure(sample)?.trigger ?? 0
@@ -208,9 +216,10 @@ final class FingerGunModel: ObservableObject {
             let aimed = snapshot.shotAim ?? filtered ?? Vec2(0.5, 0.5)
             let room = appliedTuning.aimRoomSpace ? roomAim.lookbackSample(nowSec: time) : nil
             fire(
-                at: aimed, muzzle: filtered ?? aimed, ray: room?.ray,
+                at: aimed, muzzle: rawTip ?? filtered ?? aimed, muzzleDir: fingerDir, ray: room?.ray,
                 aimedAt: room?.timeSec ?? snapshot.shotAimSec ?? time, snapshot: snapshot)
         }
+        if weaponsLive { logNotes(snapshot) }
         if weaponsLive, snapshot.events.contains(.cock), time - lastReloadTime >= Self.reloadSoundSec {
             audio.play(.cock)
         }
@@ -247,19 +256,43 @@ final class FingerGunModel: ObservableObject {
         return PortraitCamera(camera: camera, viewAspect: pipeline.currentViewAspect())
     }
 
-    private func fire(at point: Vec2, muzzle: Vec2, ray: Ray?, aimedAt: Double, snapshot: GunSnapshot) {
+    /// docs/AIM_AND_VISUALS.md §3.2 #5: why a thumb drop did not fire, in the log.
+    private func logNotes(_ snapshot: GunSnapshot) {
+        for note in snapshot.notes {
+            switch note {
+            case .nearPull:
+                Log.event("near_pull", [
+                    "trigger": Double(snapshot.measures?.trigger ?? -1),
+                    "lowest": Double(trigger.lowestSinceCock.isFinite ? trigger.lowestSinceCock : -1),
+                    "pull": Double(trigger.config.triggerPull),
+                ])
+            case .lostCockedShape:
+                Log.event("lost_cocked", ["reason": 0])
+            case .lostCockedHand:
+                Log.event("lost_cocked", ["reason": 1])
+            case .rejectedRun:
+                Log.event("rejected_run", ["frames": Double(trigger.config.rejectRunFrames)])
+            }
+        }
+    }
+
+    private func fire(
+        at point: Vec2, muzzle: Vec2, muzzleDir: Vec2, ray: Ray?, aimedAt: Double, snapshot: GunSnapshot
+    ) {
         guard weaponsLive else { return }
         switch magazine.fire() {
         case .fired(let remaining):
             rounds = remaining
             lastShotAim = point
             lastShotMuzzle = muzzle
+            lastShotMuzzleDir = muzzleDir
             shotCount += 1
             audio.play(.shot)
             haptics.shot()
             onShotFired?(point, ray, aimedAt)
             var fields: [String: Double] = [
                 "x": Double(point.x), "y": Double(point.y), "rounds": Double(remaining), "room": ray == nil ? 0 : 1,
+                "deep": snapshot.deepPullShot ? 1 : 0,
             ]
             if let start = snapshot.pullStartSec {
                 lastLatencyMs = (ProcessInfo.processInfo.systemUptime - start) * 1000

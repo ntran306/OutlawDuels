@@ -11,6 +11,21 @@ struct ShotFx: Identifiable, Equatable {
     let muzzle: Vec2
     let impact: Vec2
     let spinDeg: Double
+    /// The finger's direction on screen, knuckle to tip, viewport units (zero = unknown).
+    var muzzleDir = Vec2(0, 0)
+
+    /// Screen angle of the finger in degrees (SwiftUI: 0 = right, 90 = down). With no
+    /// direction, from the muzzle toward the impact; failing that, straight up.
+    func angleDeg(width: CGFloat, height: CGFloat) -> Double {
+        var dx = CGFloat(muzzleDir.x) * width
+        var dy = -CGFloat(muzzleDir.y) * height
+        if dx * dx + dy * dy < 1 {
+            dx = CGFloat(impact.x - muzzle.x) * width
+            dy = -CGFloat(impact.y - muzzle.y) * height
+        }
+        if dx * dx + dy * dy < 1 { return -90 }
+        return Double(atan2(dy, dx)) * 180 / .pi
+    }
 }
 
 /// An n-point star; `innerRatio` is the inner radius over the outer radius.
@@ -34,32 +49,65 @@ struct StarburstShape: Shape {
     }
 }
 
-/// Starburst in `sun` with a `sunCore` centre: scale 0.5 -> 1.15 in 50 ms, then gone in 70 ms.
+/// A cone of fire out of the fingertip (docs/AIM_AND_VISUALS.md §5.2): a starburst
+/// stretched to 54 x 34 pt along the finger, its base at the tip, with a `sunCore` centre.
+/// Scale 0.5 -> 1.15 in 30 ms, then gone by 110 ms. `angleDeg` is the finger's screen angle.
 struct MuzzleFlash: View {
     let spinDeg: Double
+    var angleDeg: Double = -90
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scale: CGFloat = 0.5
     @State private var opacity = 1.0
 
+    static let length: CGFloat = 54
+    static let width: CGFloat = 34
+
     var body: some View {
         ZStack {
-            StarburstShape()
+            StarburstShape(points: 9, innerRatio: 0.42)
                 .fill(Theme.sun)
-                .frame(width: 36, height: 36)
                 .rotationEffect(.degrees(spinDeg))
+                .frame(width: Self.width, height: Self.width)
+                .scaleEffect(x: Self.length / Self.width, y: 1)
             Circle()
                 .fill(Theme.sunCore)
-                .frame(width: 12, height: 12)
+                .frame(width: 14, height: 14)
+                .offset(x: -Self.length * 0.18)
         }
-        .scaleEffect(reduceMotion ? 1 : scale)
+        .frame(width: Self.length, height: Self.width)
+        .scaleEffect(reduceMotion ? 1 : scale, anchor: .leading)
+        .offset(x: Self.length / 2 - 4)
+        .rotationEffect(.degrees(angleDeg))
         .opacity(opacity)
         .onAppear {
             if reduceMotion {
                 withAnimation(.easeOut(duration: 0.10)) { opacity = 0 }
                 return
             }
-            withAnimation(.easeOut(duration: 0.05)) { scale = 1.15 }
-            withAnimation(.easeIn(duration: 0.07).delay(0.05)) { opacity = 0 }
+            withAnimation(.easeOut(duration: 0.03)) { scale = 1.15 }
+            withAnimation(.easeIn(duration: 0.08).delay(0.03)) { opacity = 0 }
+        }
+    }
+}
+
+/// The shot's streak from the muzzle to the impact, both in the parent's points: 3 pt cream,
+/// its tail running up to the impact as it fades, gone within 80 ms (§5.2).
+struct TracerStreak: View {
+    let from: CGPoint
+    let to: CGPoint
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var done = false
+
+    var body: some View {
+        Path { path in
+            path.move(to: from)
+            path.addLine(to: to)
+        }
+        .trim(from: done && !reduceMotion ? 0.7 : 0, to: 1)
+        .stroke(Theme.cream, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+        .opacity(done ? 0 : 0.9)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.08)) { done = true }
         }
     }
 }
@@ -84,7 +132,8 @@ struct SmokePuff: View {
         }
         .opacity(done ? 0 : 1)
         .onAppear {
-            withAnimation(.easeOut(duration: 0.45)) { done = true }
+            // 20 ms after the flash (docs/FEEL.md §1: layered timing).
+            withAnimation(.easeOut(duration: 0.45).delay(0.02)) { done = true }
         }
     }
 }

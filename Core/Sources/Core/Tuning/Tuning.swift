@@ -78,6 +78,13 @@ public struct Tuning: Codable, Sendable, Equatable {
     /// Fast pull (docs/FEEL.md §2.2): fire on one frame when the trigger fell by at least
     /// this since the previous frame. 9 = off, until recordings show it is safe; try 0.20.
     public var gunFastPullDrop: Double = 9
+    /// docs/AIM_AND_VISUALS.md §3.2: one frame fires at or below this trigger value; 0 = off.
+    public var gunDeepPull: Double = 0.22
+    /// §3.2 #5: a cocked trigger within this band above `gunTriggerPull` for `gunNearPullMs`
+    /// is logged as `near_pull`; rejected frames in a row while cocked as `rejected_run`.
+    public var gunNearPullBand: Double = 0.08
+    public var gunNearPullMs: Double = 100
+    public var gunRejectRunFrames: Int = 5
     /// Track the hand on every camera frame while the gun is up (docs/FEEL.md §2.2).
     public var handFullRateWhenArmed: Bool = true
     public var gunAimLookbackMaxMs: Double = 250

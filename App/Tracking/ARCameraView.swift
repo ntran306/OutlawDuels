@@ -70,6 +70,16 @@ struct ARCameraView: UIViewRepresentable {
         config.planeDetection = []
         config.environmentTexturing = .none
         config.isLightEstimationEnabled = false
+        // Every format this phone offers, once per session start (docs/AIM_AND_VISUALS.md §9 D0):
+        // the zoom of §6 picks a sharper one when the phone has it.
+        for (index, format) in ARWorldTrackingConfiguration.supportedVideoFormats.enumerated() {
+            Log.event("video_format_offered", [
+                "i": Double(index),
+                "w": Double(format.imageResolution.width),
+                "h": Double(format.imageResolution.height),
+                "fps": Double(format.framesPerSecond),
+            ])
+        }
         if let format = ARWorldTrackingConfiguration.supportedVideoFormats.first(where: {
             $0.imageResolution.width == 1280 && $0.imageResolution.height == 720 && $0.framesPerSecond == 60
         }) {

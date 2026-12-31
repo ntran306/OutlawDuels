@@ -266,7 +266,7 @@ struct MatchView: View {
     private func addShot(_ count: Int) {
         let fx = ShotFx(
             id: count, muzzle: gun.lastShotMuzzle, impact: gun.lastShotAim,
-            spinDeg: Double((count * 37) % 45))
+            spinDeg: Double((count * 37) % 45) - 22, muzzleDir: gun.lastShotMuzzleDir)
         shots.append(fx)
         if shots.count > maxShotEffects { shots.removeFirst(shots.count - maxShotEffects) }
         Task {
@@ -316,13 +316,15 @@ struct MatchView: View {
                 // Hand landmarks, only with the debug readout on.
                 if model.debugOverlay { HandLayer(live: gun.live) }
 
-                // Shot effects: impact at the aimed point, flash and smoke at the finger.
+                // Shot effects (docs/AIM_AND_VISUALS.md §5): a streak from the fingertip to the
+                // aimed point, the impact there, flash and smoke out of the fingertip.
                 ForEach(shots) { fx in
+                    TracerStreak(from: point(fx.muzzle, w, h), to: point(fx.impact, w, h))
                     ImpactPuff(delay: impactDelay)
                         .position(point(fx.impact, w, h))
                     SmokePuff()
                         .position(point(fx.muzzle, w, h))
-                    MuzzleFlash(spinDeg: fx.spinDeg)
+                    MuzzleFlash(spinDeg: fx.spinDeg, angleDeg: fx.angleDeg(width: w, height: h))
                         .position(point(fx.muzzle, w, h))
                 }
 

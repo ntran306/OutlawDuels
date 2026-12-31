@@ -248,19 +248,24 @@ twice at each. Fit three values by least squares on the ten shots:
    `pull = p + 0.35 (c - p)`, `reset = p + 0.60 (c - p)`, clamped to `pull <= reset - 0.06`.
    Defaults `c` 0.68, `p` 0.18 give pull 0.355, reset 0.48. Stored in `UserDefaults` key
    `triggerCalibration`.
-3. **Deep pull fires on one frame**: `pullCount == 1` fires when the travel is >= 0.90 (T).
+3. **Deep pull fires on one frame**: a single result fires when the trigger is at or below
+   `gunDeepPull` 0.22 (T, 0 = off), well under the pull threshold 0.30, so a hard drop does
+   not wait for a second frame. (A travel rule was dropped: with pull 0.30 and reset 0.42,
+   90 % travel is 0.312, which is no deeper than a normal pull.)
 4. **Fast pull on** at `gunFastPullDrop` 0.20 (T) once recording 4 of §19.5 (aiming and
    moving without firing, 5 min) shows <= 1 false shot.
 5. **Miss logging**, so every complaint can be found in the log:
-   `near_pull` when, while cocked, the trigger stays within 0.08 above `pull` for >= 100 ms
-   with no shot; `lost_cocked` when the gun drops to `none` while cocked, with the reason
-   (`shape`, `hand`, `rejected`).
+   `near_pull` when, while cocked, the trigger stays within `gunNearPullBand` 0.08 above
+   `pull` for `gunNearPullMs` 100 ms with no shot (once per cock, with the lowest value
+   reached); `lost_cocked` when the gun drops to `none` while cocked (`reason` 0 = shape,
+   1 = hand); `rejected_run` when `gunRejectRunFrames` 5 frames in a row are rejected while
+   cocked. The `shot` line gains `deep` (1 = fired by the deep-pull rule).
 
 ### 3.3 Transition table changes (`GunTrigger`, cocked state)
 
 | From | To | Condition (new parts in bold) |
 |---|---|---|
-| cocked | fired | `trigger <= pull` for `pullFrames` (2) results, **or 1 result with travel >= 0.90**, or fast pull (drop >= `fastPullDrop` in <= 100 ms) |
+| cocked | fired | `trigger <= pull` for `pullFrames` (2) results, **or 1 result with `trigger <= gunDeepPull` (0.22)**, or fast pull (drop >= `fastPullDrop` in <= 100 ms) |
 | cocked | cocked | **trigger within 0.08 above pull for >= 100 ms: log `near_pull` once** |
 | fired | cocked | `trigger >= reset` for `recockFrames` (2) and >= 150 ms since the shot |
 
@@ -421,7 +426,7 @@ Each step on its own branch, `Core` tests first, CI green, device checks listed 
 
 | # | Step | Device checks | Needs the user |
 |---|---|---|---|
-| A | Muzzle fix (§5), trigger miss logging and the one-frame deep pull (§3.2 #3, #5), format logging (D0) | E1, D0 | — |
+| A | Muzzle fix (§5), trigger miss logging and the one-frame deep pull (§3.2 #3, #5), format logging (D0). **Built 2026-12-31** on branch `aim-step-a`: `GunNote`, `GunSnapshot.notes`/`deepPullShot` and tests in `Core`; `MuzzleFlash` cone along the finger, `TracerStreak`, smoke 20 ms later; `video_format_offered` log lines; checks in `docs/DEVICE_TEST.md` §12 | E1, D0 | — |
 | B | MediaPipe tracker behind `Tuning.handTracker`, 3D trigger measures, trigger calibration (§3, §4) | T1–T4, D7 | Yes to adding the MediaPipe package and downloading its model |
 | C | `FingerRay`, landing point, aim line, fallback, `aimStyle` switch (§2.1–2.6) | D1–D6 | — |
 | D | AIM CHECK calibration (§2.7) | D2, D4 with and without it | — |
