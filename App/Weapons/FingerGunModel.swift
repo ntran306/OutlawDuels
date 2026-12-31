@@ -19,6 +19,8 @@ final class GunLive: ObservableObject {
         var aimOffscreen = false
         /// Which ray the crosshair follows.
         var source: AimSource = .sight
+        /// AIM CHECK runs: no crosshair, so the player points by feel (§2.7).
+        var hideCrosshair = false
     }
 
     @Published fileprivate(set) var frame = Frame()
@@ -97,6 +99,28 @@ final class FingerGunModel: ObservableObject {
     var surfaceCast: (@MainActor (Ray) -> SurfaceHit?)?
     /// The camera zoom of docs/AIM_AND_VISUALS.md §6, for keeping the crosshair on screen.
     var zoom: Float = 1
+
+    // MARK: Aim correction (docs/AIM_AND_VISUALS.md §2.7)
+
+    static let aimCalibrationKey = "aimCalibration"
+    /// The player's AIM CHECK result, applied to every aim direction; nil for none.
+    @Published private(set) var aimCalibration: AimCalibration? = FingerGunModel.loadAimCalibration()
+    /// While AIM CHECK runs the correction is off and the crosshair hidden.
+    var aimCheckActive = false
+
+    private static func loadAimCalibration() -> AimCalibration? {
+        guard let data = UserDefaults.standard.data(forKey: aimCalibrationKey) else { return nil }
+        return try? JSONDecoder().decode(AimCalibration.self, from: data)
+    }
+
+    func setAimCalibration(_ calibration: AimCalibration?) {
+        aimCalibration = calibration
+        if let calibration, let data = try? JSONEncoder().encode(calibration) {
+            UserDefaults.standard.set(data, forKey: Self.aimCalibrationKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.aimCalibrationKey)
+        }
+    }
     private var lastHandTime: Double?
     private var lastSightingTime = 0.0
     private var lastReloadTime = -Double.infinity
@@ -315,6 +339,9 @@ final class FingerGunModel: ObservableObject {
             origin = ray.origin
         }
         direction = aimSelector.blend(direction, nowSec: time)
+        if let calibration = aimCalibration, !aimCheckActive {
+            direction = calibration.apply(to: direction, cameraYawRad: pose.forward.yaw)
+        }
         let aim = roomAim.update(direction: direction, cameraPose: pose, timeSec: time, trigger: trigger, origin: origin)
         lastAimSource = source
 
@@ -401,6 +428,7 @@ final class FingerGunModel: ObservableObject {
         var frame = GunLive.Frame(aim: filtered, triggerTravel: snapshot.triggerTravel)
         if appliedTuning.aimStyle == 1, appliedTuning.aimLine { frame.fingertip = fingertipShown }
         frame.aimOffscreen = offscreen
+        frame.hideCrosshair = aimCheckActive
         frame.source = appliedTuning.aimStyle == 1 ? lastAimSource : .sight
         if wantsDetails {
             frame.hand = sample?.viewport ?? []

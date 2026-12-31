@@ -97,7 +97,7 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   trigger calibration (CAL TRIGGER in the debug controls); `ViewportZoom` and Settings →
   CAMERA ZOOM; `FallAnimation`; Blender models made by `tools/blender/models.py` in the CI job
   `models` (Blender 4.5 LTS; blender.org and dl.google.com are blocked in cloud sessions, so
-  Blender cannot run here). Step D (aim check) is not built.
+  Blender cannot run here). AIM CHECK (`AimCalibration`, `AimCheck`) in the debug controls.
 - CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
   scarce (jobs were cancelled after 15 min of waiting).
   GitHub drops its Intel Mac runners in 2027 (notice in the 2026-12-24 run), so this must

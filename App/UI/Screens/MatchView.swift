@@ -127,6 +127,9 @@ struct MatchView: View {
             if isDuel { TurnHint(duel: duel) }
         }
         .overlay {
+            AimCheckCard(run: model.aimCheck)
+        }
+        .overlay {
             if let state = gun.calibrating {
                 TriggerCalibrationCard(phase: state.phase, hold: state.hold, drops: state.drops) {
                     gun.cancelTriggerCalibration()
@@ -151,6 +154,16 @@ struct MatchView: View {
                         Button("HIT ME") { vitals.takeGunHit() }
                             .buttonStyle(ThemeButtonStyle(kind: .secondary))
                             .frame(width: 120)
+                        HStack(spacing: 8) {
+                            Button("AIM CHECK") { model.aimCheck.start() }
+                                .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                                .frame(width: 140)
+                            if gun.aimCalibration != nil {
+                                Button("RESET") { gun.setAimCalibration(nil) }
+                                    .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                                    .frame(width: 90)
+                            }
+                        }
                         HStack(spacing: 8) {
                             Button("CAL TRIGGER") { gun.startTriggerCalibration() }
                                 .buttonStyle(ThemeButtonStyle(kind: .secondary))
@@ -467,7 +480,7 @@ private struct Reticle: View {
         let aimPoint = screen(aim)
         ZStack {
             // docs/AIM_AND_VISUALS.md §2.4: the line out of the finger to where it lands.
-            if isCocked, let tip = live.frame.fingertip, live.frame.aim != nil {
+            if isCocked, !live.frame.hideCrosshair, let tip = live.frame.fingertip, live.frame.aim != nil {
                 Path { path in
                     path.move(to: screen(tip))
                     path.addLine(to: aimPoint)
@@ -475,7 +488,7 @@ private struct Reticle: View {
                 .stroke(Theme.hudWhite.opacity(0.35), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 6]))
             }
             reticle
-                .opacity(live.frame.aim == nil ? 0.35 : (live.frame.aimOffscreen ? 0.5 : 1))
+                .opacity(live.frame.hideCrosshair ? 0 : (live.frame.aim == nil ? 0.35 : (live.frame.aimOffscreen ? 0.5 : 1)))
                 .position(aimPoint)
         }
         .frame(width: width, height: height)

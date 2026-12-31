@@ -2003,7 +2003,7 @@ and player detection) was built before the recorder.
 | Rest of Phase 3b | F1 and F3 measurements, printed marker |
 | 0f, 0g | Not started |
 | First device run (2026-12-30, the user) | Look and sounds liked. Thumb drop late or missed at times; no visible flash at the finger; the crosshair should follow where the finger points. Wall check with a second person not tried. Plan for all of it: `docs/AIM_AND_VISUALS.md` |
-| Aim and visuals, steps A, B, C, E, F, G of `docs/AIM_AND_VISUALS.md` (2026-12-31) | Built on stacked branches `aim-step-a` ... `aim-step-f` (the last holds all): flash at the fingertip with a tracer, deep pull and thumb-miss logging; MediaPipe Hand Landmarker (0f) as the default tracker with Vision as fallback, trigger calibration; the finger ray with the crosshair where it lands; camera zoom in Settings; Blender-made outlaw cut-out, dummy and hand outlines built by a CI job; targets fall when shot. Not run on a device (`docs/DEVICE_TEST.md` §12–§15). Step D (aim check) not built |
+| Aim and visuals, steps A–G of `docs/AIM_AND_VISUALS.md` (2026-12-31) | Built on stacked branches `aim-step-a` ... `aim-step-f` (the last holds all): flash at the fingertip with a tracer, deep pull and thumb-miss logging; MediaPipe Hand Landmarker (0f) as the default tracker with Vision as fallback, trigger calibration; the finger ray with the crosshair where it lands; camera zoom in Settings; Blender-made outlaw cut-out, dummy and hand outlines built by a CI job; targets fall when shot. AIM CHECK (step D) too. Not run on a device (`docs/DEVICE_TEST.md` §12–§16) |
 
 Order from here (each step only after the one before it):
 

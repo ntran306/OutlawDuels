@@ -307,6 +307,14 @@ Turn the debug readout on (three-finger tap). Its first line now starts with `MP
       down while you drop. Is it clear what to do? ______
 - [ ] If any of this is missing, the log has `model_missing` (`kind` 0 cut-out, 1 dummy).
 
+## 16. AIM CHECK (added 2026-12-31, step D)
+
+- [ ] Practice Range, debug controls: AIM CHECK. A gold ball appears 3 m ahead and the
+      crosshair disappears. Point at the ball by feel and fire twice; it moves left, right,
+      up and down (10 shots). The card then says AIM SET with how far off you were: ______.
+- [ ] D2 and D4 again with the correction on: hit rate ______ % (before: ______ %).
+- [ ] RESET (next to AIM CHECK) removes the correction.
+
 ## Results
 
 Paste numbers and notes here, or in the chat.

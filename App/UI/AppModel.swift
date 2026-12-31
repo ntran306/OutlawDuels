@@ -27,6 +27,8 @@ final class AppModel: ObservableObject {
     let duel: DuelMode
     /// Tries the wall check with one phone (PLAN.md §8.1).
     let coverTest: CoverTest
+    /// AIM CHECK of docs/AIM_AND_VISUALS.md §2.7.
+    let aimCheck: AimCheckRun
 
     // What is on screen.
     @Published private(set) var screen: Screen = .launch
@@ -132,6 +134,7 @@ final class AppModel: ObservableObject {
         duel = DuelMode(
             holder: arHolder, audio: audioPlayer, gun: gun, vitals: vitals, tuning: { devClient.tuning })
         coverTest = CoverTest(holder: arHolder, gun: gun, tuning: { devClient.tuning })
+        aimCheck = AimCheckRun(holder: arHolder, gun: gun)
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
         cameraZoom = ViewportZoom.step(nearest: Float(defaults.object(forKey: Self.zoomKey) as? Double ?? 1))
         practiceCount = useCount
@@ -149,6 +152,11 @@ final class AppModel: ObservableObject {
         range.onRoundOver = { [weak self] in self?.send(.roundEnded) }
         gun.onShotFired = { [weak self] aim, ray, aimedAt in
             guard let self else { return }
+            // AIM CHECK takes the shots while it runs (docs/AIM_AND_VISUALS.md §2.7).
+            if self.aimCheck.isRunning {
+                self.aimCheck.shot(ray: ray, aim: aim)
+                return
+            }
             switch self.game {
             case .practiceRange:
                 self.range.handleShot(aim: aim, ray: ray)
