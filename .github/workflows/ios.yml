@@ -60,12 +60,16 @@ jobs:
         run: |
           python3 -m pip install --quiet usd-core==26.11
           python3 tools/blender/package_models.py build/models
+      - name: Show the shapes
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 tools/blender/ascii_preview.py build/models/*.png
       - uses: actions/upload-artifact@v4
         with:
           name: OutlawDuels-models
           path: |
             build/models/*.usdz
-            build/models/*.png
+            build/models/hand_*.png
           retention-days: 7
           if-no-files-found: error
 

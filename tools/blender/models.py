@@ -187,6 +187,7 @@ def build_target(out_dir):
     add_box(bm, (0, 0.02, -0.465), (0.30, 0.03, 0.02))
     finish(bm, "Hinge", "metal")
     export_usd(os.path.join(out_dir, "target_outlaw.usdc"))
+    render_front(os.path.join(out_dir, "preview_target.png"), 0.04, 1.2)
 
 
 # --------------------------------------------------------------------------------------------
@@ -236,6 +237,7 @@ def build_dummy(out_dir):
     add_cylinder(bm, (0, 0, 0.528), (0, 0, 0.55), 0.103, 32)
     finish(bm, "HatBand", "ember")
     export_usd(os.path.join(out_dir, "dummy.usdc"))
+    render_front(os.path.join(out_dir, "preview_dummy.png"), 0.15, 1.1)
 
     clear()
     bm = bmesh.new()
@@ -280,6 +282,33 @@ def build_hand(thumb):
     for i in range(3):
         add_capsule(bm, thumb[i], thumb[i + 1], THUMB_R[i])
     return finish(bm, "Hand", "cream", turn=False)
+
+
+def render_front(path, centre_z, ortho_scale):
+    """A front view of the current scene (seen by the shooter), for checking the shape in the
+    CI log (tools/blender/ascii_preview.py). Not shipped."""
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 4
+    scene.render.film_transparent = True
+    scene.render.resolution_x = 256
+    scene.render.resolution_y = 256
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    cam_data = bpy.data.cameras.new("Front")
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = ortho_scale
+    cam = bpy.data.objects.new("Front", cam_data)
+    scene.collection.objects.link(cam)
+    # After the turn the front faces +Z and Y is up: look along -Z from in front.
+    target = Vector((0.0, centre_z, 0.0))
+    cam.location = target + Vector((0.0, 0.0, 3.0))
+    cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+    scene.camera = cam
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    bpy.data.objects.remove(cam)
 
 
 def render_outline(obj, path):

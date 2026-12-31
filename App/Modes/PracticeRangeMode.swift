@@ -133,6 +133,10 @@ final class PracticeRangeMode: ObservableObject {
         }
         let (outcome, events) = round.shoot(ray: ray, at: now)
         range = round
+        // docs/AIM_AND_VISUALS.md §8: the hit target falls the way the shot pushes it.
+        if outcome.counted, outcome.points > 0, outcome.result.kind == .rangeTarget {
+            scene.knockDown(id: outcome.result.targetId, at: outcome.result.impact)
+        }
         apply(events)
         guard outcome.counted else { return }
 

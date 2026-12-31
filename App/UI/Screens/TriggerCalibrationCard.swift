@@ -1,5 +1,6 @@
 import Core
 import SwiftUI
+import UIKit
 
 /// The 10 s trigger calibration (docs/AIM_AND_VISUALS.md §3.2 #2): what to do now, how far it
 /// is, and the result. Closes by itself 1.5 s after it ends.
@@ -11,6 +12,15 @@ struct TriggerCalibrationCard: View {
 
     var body: some View {
         VStack(spacing: 10) {
+            // The Blender hand outlines (docs/AIM_AND_VISUALS.md §7): what to do with the thumb.
+            if let picture = HandOutline.image(thumbDown: phase == .drops || phase == .inDrop) {
+                Image(uiImage: picture)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 120, height: 120)
+                    .accessibilityHidden(true)
+            }
             Text(title)
                 .font(Theme.title)
                 .foregroundStyle(Theme.cream)
@@ -64,5 +74,22 @@ struct TriggerCalibrationCard: View {
         case .done: "Your trigger now fits your hand."
         case .failed: "The thumb did not move far enough, or it took too long."
         }
+    }
+}
+
+/// The finger-gun outlines rendered by tools/blender/models.py, or nil when the app was built
+/// without them.
+enum HandOutline {
+    @MainActor private static var cache: [Bool: UIImage] = [:]
+
+    @MainActor
+    static func image(thumbDown: Bool) -> UIImage? {
+        if let image = cache[thumbDown] { return image }
+        let name = thumbDown ? "hand_fired" : "hand_cocked"
+        guard let path = Bundle.main.path(forResource: name, ofType: "png"),
+              let image = UIImage(contentsOfFile: path)
+        else { return nil }
+        cache[thumbDown] = image
+        return image
     }
 }
