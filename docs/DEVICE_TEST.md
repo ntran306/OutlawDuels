@@ -315,6 +315,20 @@ Turn the debug readout on (three-finger tap). Its first line now starts with `MP
 - [ ] D2 and D4 again with the correction on: hit rate ______ % (before: ______ %).
 - [ ] RESET (next to AIM CHECK) removes the correction.
 
+## 17. Dropouts and missed thumb drops (added 2027-01-01)
+
+After the first MediaPipe run (fingertip dropping out, some thumb drops not firing).
+
+- [ ] The readout's first word is MP, not VN: ______. If VN, MediaPipe did not start:
+      send the log lines `mp_start_failed` or `mp_error`.
+- [ ] Practice Range, 60 s of aiming and moving the hand around: `drop` in the readout
+      stays at ______ or less per 5 s. When the hand drops out for a moment, the crosshair
+      stays where it was (a little dimmer) instead of jumping to the middle.
+- [ ] 50 deliberate thumb drops: ______ shots (T1 wants >= 49). Quick flicks count too.
+- [ ] 5 min of aiming and moving without dropping the thumb: ______ shots (T2 wants <= 1).
+      If there are false shots, set `gunFlickFire` to false in `tools/tuning.json` and say so.
+- [ ] If the crosshair now feels sticky or slow, try `aimCoastMs` 0 and compare: ______.
+
 ## Results
 
 Paste numbers and notes here, or in the chat.

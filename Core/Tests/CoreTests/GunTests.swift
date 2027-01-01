@@ -94,7 +94,10 @@ func makeHand(
         var t = 0.0
         _ = feed(&g, &t, frames: 3, trigger: 0.68)
         #expect(feed(&g, &t, frames: 1, trigger: 0.25).isEmpty)
-        #expect(feed(&g, &t, frames: 1, trigger: 0.25) == [.shot])
+        let shot = g.update(makeHand(trigger: 0.25, t: t), nowSec: t)
+        t += dt
+        #expect(shot.events == [.shot])
+        #expect(shot.shotRule == .confirmed)
         #expect(g.state == .fired)
         // Holding the thumb down fires nothing more.
         #expect(feed(&g, &t, frames: 10, trigger: 0.25).isEmpty)
@@ -123,14 +126,105 @@ func makeHand(
         #expect(g.state == .cocked)
     }
 
-    @Test func onePulledFrameIsNotEnough() {
+    @Test func onePulledFrameIsNotEnoughWithoutTheFlickRule() {
+        var config = GunTriggerConfig()
+        config.flickFire = false
+        var g = GunTrigger(config: config)
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        _ = feed(&g, &t, frames: 1, trigger: 0.25)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.68).isEmpty)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.25).isEmpty)
+        #expect(g.state == .cocked)
+    }
+
+    // docs/AIM_AND_VISUALS.md §3.2 #6: grace frame, flick and slow frames.
+
+    @Test func aFlickFiresWhenTheThumbComesBackUp() {
+        var g = GunTrigger()
+        var t = 0.0
+        let steady = Vec2(0.40, 0.60)
+        _ = feed(&g, &t, frames: 5, trigger: 0.68, aim: steady)
+        let pulledAt = t
+        #expect(feed(&g, &t, frames: 1, trigger: 0.25, aim: Vec2(0.45, 0.50)).isEmpty)
+        let snap = g.update(makeHand(trigger: 0.68, aim: Vec2(0.47, 0.48), t: t), nowSec: t)
+        #expect(snap.events == [.shot])
+        #expect(snap.shotRule == .flick)
+        #expect(snap.shotAim == steady)
+        #expect(snap.pullStartSec == pulledAt)
+        #expect(g.state == .fired)
+    }
+
+    @Test func aFlickNeedsThePullThreshold() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        _ = feed(&g, &t, frames: 1, trigger: 0.33)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.68).isEmpty)
+        #expect(g.state == .cocked)
+    }
+
+    @Test func oneFrameBouncingBackKeepsThePull() {
+        var g = GunTrigger()
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.25).isEmpty)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.33).isEmpty)
+        let snap = g.update(makeHand(trigger: 0.25, t: t), nowSec: t)
+        #expect(snap.events == [.shot])
+        #expect(snap.shotRule == .confirmed)
+    }
+
+    @Test func twoFramesBouncingBackStartThePullOver() {
         var g = GunTrigger()
         var t = 0.0
         _ = feed(&g, &t, frames: 3, trigger: 0.68)
         _ = feed(&g, &t, frames: 1, trigger: 0.25)
-        _ = feed(&g, &t, frames: 1, trigger: 0.68)
+        _ = feed(&g, &t, frames: 2, trigger: 0.33)
         #expect(feed(&g, &t, frames: 1, trigger: 0.25).isEmpty)
-        #expect(g.state == .cocked)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.25) == [.shot])
+    }
+
+    @Test func graceZeroMeansConsecutiveFrames() {
+        var config = GunTriggerConfig()
+        config.pullGraceFrames = 0
+        var g = GunTrigger(config: config)
+        var t = 0.0
+        _ = feed(&g, &t, frames: 3, trigger: 0.68)
+        _ = feed(&g, &t, frames: 1, trigger: 0.25)
+        _ = feed(&g, &t, frames: 1, trigger: 0.33)
+        #expect(feed(&g, &t, frames: 1, trigger: 0.25).isEmpty)
+    }
+
+    @Test func atTwentyHertzOnePulledFrameFires() {
+        var g = GunTrigger()
+        var t = 0.0
+        for _ in 0..<3 { _ = g.update(makeHand(trigger: 0.68, t: t), nowSec: t); t += 0.05 }
+        let snap = g.update(makeHand(trigger: 0.25, t: t), nowSec: t)
+        #expect(snap.events == [.shot])
+        #expect(snap.shotRule == .slow)
+
+        var config = GunTriggerConfig()
+        config.slowFrameSec = 0
+        var off = GunTrigger(config: config)
+        t = 0
+        for _ in 0..<3 { _ = off.update(makeHand(trigger: 0.68, t: t), nowSec: t); t += 0.05 }
+        #expect(off.update(makeHand(trigger: 0.25, t: t), nowSec: t).events.isEmpty)
+    }
+
+    @Test func graceFlickAndSlowFramesComeFromTuning() {
+        var tuning = Tuning()
+        tuning.gunPullGraceFrames = 2
+        tuning.gunFlickFire = false
+        tuning.gunSlowFrameMs = 60
+        let config = GunTriggerConfig(tuning: tuning)
+        #expect(config.pullGraceFrames == 2)
+        #expect(!config.flickFire)
+        #expect(abs(config.slowFrameSec - 0.06) < 1e-9)
+        let defaults = GunTriggerConfig(tuning: Tuning())
+        #expect(defaults.pullGraceFrames == 1)
+        #expect(defaults.flickFire)
+        #expect(abs(defaults.slowFrameSec - 0.045) < 1e-9)
     }
 
     @Test func shapeLostForSixFramesDropsToNone() {
@@ -192,6 +286,7 @@ func makeHand(
         _ = feed(&slow, &t, frames: 1, trigger: 0.40)
         #expect(feed(&slow, &t, frames: 1, trigger: 0.28).isEmpty)
 
+        config.slowFrameSec = 0
         var gap = GunTrigger(config: config)
         t = 0
         _ = feed(&gap, &t, frames: 3, trigger: 0.68)

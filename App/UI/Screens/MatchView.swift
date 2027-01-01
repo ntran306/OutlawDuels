@@ -488,10 +488,19 @@ private struct Reticle: View {
                 .stroke(Theme.hudWhite.opacity(0.35), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 6]))
             }
             reticle
-                .opacity(live.frame.hideCrosshair ? 0 : (live.frame.aim == nil ? 0.35 : (live.frame.aimOffscreen ? 0.5 : 1)))
+                .opacity(reticleOpacity)
                 .position(aimPoint)
         }
         .frame(width: width, height: height)
+    }
+
+    /// Hidden for AIM CHECK; faint without a hand; dimmer when held through a dropout (§4.4)
+    /// or clamped to the edge.
+    private var reticleOpacity: Double {
+        if live.frame.hideCrosshair { return 0 }
+        if live.frame.aim == nil { return 0.35 }
+        if live.frame.coasting { return 0.7 }
+        return live.frame.aimOffscreen ? 0.5 : 1
     }
 
     private var reticle: some View {
@@ -537,8 +546,8 @@ private struct GunReadout: View {
         case .fired: "fired"
         }
         return String(
-            format: "%@ %.0f Hz %.0f ms  %@  %@  lat %.0f ms", live.isMediaPipe ? "MP" : "VN", live.rateHz, live.costMs,
-            name, live.frame.source == .finger ? "finger" : "sight", latencyMs)
+            format: "%@ %.0f Hz %.0f ms  drop %d  %@  %@  lat %.0f ms", live.isMediaPipe ? "MP" : "VN", live.rateHz,
+            live.costMs, live.dropouts, name, live.frame.source == .finger ? "finger" : "sight", latencyMs)
     }
 
     private var measures: String {

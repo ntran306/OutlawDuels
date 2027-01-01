@@ -85,6 +85,12 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var gunNearPullBand: Double = 0.08
     public var gunNearPullMs: Double = 100
     public var gunRejectRunFrames: Int = 5
+    /// §3.2 #6: frames that may bounce back above the pull threshold without restarting the
+    /// pull; a pull that comes back up before it is confirmed still fires (flick); and one
+    /// pulled frame fires when the frame gap is at least `gunSlowFrameMs` (0 = off).
+    public var gunPullGraceFrames: Int = 1
+    public var gunFlickFire: Bool = true
+    public var gunSlowFrameMs: Double = 45
     /// Track the hand on every camera frame while the gun is up (docs/FEEL.md §2.2).
     public var handFullRateWhenArmed: Bool = true
     public var gunAimLookbackMaxMs: Double = 250
@@ -97,8 +103,13 @@ public struct Tuning: Codable, Sendable, Equatable {
     /// MediaPipe delegate: true = GPU, false = CPU (D7 picks the cheaper on the iPhone 12).
     public var handMpGpu: Bool = true
     public var handMpMinDetect: Double = 0.5
-    public var handMpMinPresence: Double = 0.5
-    public var handMpMinTracking: Double = 0.5
+    /// Presence and tracking lowered from MediaPipe's 0.5 (2027-01-01, first MediaPipe test:
+    /// the fingertip dropped out): below them MediaPipe drops the track and searches the
+    /// whole picture again, which fast or blurred hands often fail.
+    public var handMpMinPresence: Double = 0.4
+    public var handMpMinTracking: Double = 0.3
+    /// After the hand drops out, keep the crosshair where it was for this long (ms); 0 = off.
+    public var aimCoastMs: Double = 250
     /// Length of one recording, seconds (§1B.6, §19.5).
     public var recDurationS: Double = 60
     public var recLeadInS: Double = 3

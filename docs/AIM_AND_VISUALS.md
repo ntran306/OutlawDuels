@@ -261,12 +261,22 @@ twice at each. Fit three values by least squares on the ten shots:
    reached); `lost_cocked` when the gun drops to `none` while cocked (`reason` 0 = shape,
    1 = hand); `rejected_run` when `gunRejectRunFrames` 5 frames in a row are rejected while
    cocked. The `shot` line gains `deep` (1 = fired by the deep-pull rule).
+6. **Pull grace, flick and slow frames** (added 2027-01-01 after the first MediaPipe run,
+   where some thumb drops still did not fire): once a pull has begun, `gunPullGraceFrames`
+   1 (T) result that bounces back above `pull` but stays under `reset` keeps the count
+   instead of starting over; a pull that reached `pull` and came back to `reset` before it
+   was confirmed fires on the frame it came back (`gunFlickFire` true, T), aimed from before
+   the pull; and when the gap to the previous result is at least `gunSlowFrameMs` 45 ms (T,
+   20 Hz and below, or the first result after a dropout), one pulled result fires. The
+   `shot` line gains `rule` (0 confirmed, 1 deep, 2 fast, 3 slow, 4 flick), so the log shows
+   which rule caught each drop and whether any of them fire when they should not (T2).
 
 ### 3.3 Transition table changes (`GunTrigger`, cocked state)
 
 | From | To | Condition (new parts in bold) |
 |---|---|---|
-| cocked | fired | `trigger <= pull` for `pullFrames` (2) results, **or 1 result with `trigger <= gunDeepPull` (0.22)**, or fast pull (drop >= `fastPullDrop` in <= 100 ms) |
+| cocked | fired | `trigger <= pull` for `pullFrames` (2) results, **at most `gunPullGraceFrames` (1) result in a row in (pull, reset) between them**, **or 1 result with `trigger <= gunDeepPull` (0.22)**, **or 1 result `<= pull` at least `gunSlowFrameMs` (45 ms) after the previous result**, or fast pull (drop >= `fastPullDrop` in <= 100 ms) |
+| cocked | fired | **flick: a pull has begun (>= 1 result `<= pull`) and this result is `>= reset`; aim from the last fully cocked result before the pull** |
 | cocked | cocked | **trigger within 0.08 above pull for >= 100 ms: log `near_pull` once** |
 | fired | cocked | `trigger >= reset` for `recockFrames` (2) and >= 150 ms since the shot |
 
@@ -290,6 +300,16 @@ twice at each. Fit three values by least squares on the ten shots:
 | Rate | `HandRate` as built: 60 Hz while cocked, 30 Hz otherwise, 15 Hz when hot |
 | Vision fallback | `regionOfInterest` = last hand box x1.6 (T), full frame every 10th result or after a loss |
 | Recordings | Step 0g on the new tracker; thresholds re-derived with `odreplay` |
+
+### 4.4 Dropouts (added 2027-01-01)
+
+The first MediaPipe run showed the fingertip dropping out at times. Three changes, all (T):
+
+| Change | Value |
+|---|---|
+| MediaPipe thresholds | `handMpMinPresence` 0.5 → 0.4, `handMpMinTracking` 0.5 → 0.3: below them MediaPipe drops the track and runs palm detection on the whole picture again, which a fast or blurred hand often fails, so the hand goes missing for several frames |
+| Hold the crosshair | `AimCoast`: with no hand, the crosshair stays where the last hand frame put it for `aimCoastMs` 250 ms, drawn at 70 % opacity, instead of jumping to the middle at 35 %. It ends before `gunHandLostMs` 300 ms drops the gun. Shots still need a hand frame |
+| Measure them | `HandGapMeter`: a `hand_gap` log line (`ms`, `cocked`) for every gap of 80 ms to 1 s; `gaps` per 5 s in `perf`; `drop N` in the debug readout. `mp_error` (first, then every 100th) when the MediaPipe call itself fails, which also looks like a lost hand |
 
 Published speed: 17 ms CPU / 12 ms GPU per frame on a Pixel 6; the iPhone 12 number is (U)
 and is check D7. Sources: [setup](https://developers.google.com/edge/mediapipe/solutions/setup_ios.md),

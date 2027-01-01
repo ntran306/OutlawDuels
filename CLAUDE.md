@@ -98,6 +98,11 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   CAMERA ZOOM; `FallAnimation`; Blender models made by `tools/blender/models.py` in the CI job
   `models` (Blender 4.5 LTS; blender.org and dl.google.com are blocked in cloud sessions, so
   Blender cannot run here). AIM CHECK (`AimCalibration`, `AimCheck`) in the debug controls.
+- Second device run 2027-01-01 (the user, MediaPipe build): fingertip drops out at times and
+  some thumb drops still do not fire. Fixes on `aim-step-f` (`docs/AIM_AND_VISUALS.md` §3.2 #6,
+  §4.4; not run on a device (U)): MediaPipe presence 0.4 and tracking 0.3, `AimCoast` holds
+  the crosshair 250 ms, `HandGapMeter` logs dropouts (`drop N` in the readout), trigger pull
+  grace, flick fire and one-frame fire at 20 Hz and below (`ShotRule` in the `shot` log).
 - CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
   scarce (jobs were cancelled after 15 min of waiting).
   GitHub drops its Intel Mac runners in 2027 (notice in the 2026-12-24 run), so this must

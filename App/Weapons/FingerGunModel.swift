@@ -21,6 +21,8 @@ final class GunLive: ObservableObject {
         var source: AimSource = .sight
         /// AIM CHECK runs: no crosshair, so the player points by feel (§2.7).
         var hideCrosshair = false
+        /// The hand dropped out for a moment: `aim` is held from the last hand frame (§4.4).
+        var coasting = false
     }
 
     @Published fileprivate(set) var frame = Frame()
@@ -29,6 +31,8 @@ final class GunLive: ObservableObject {
     @Published fileprivate(set) var costMs = 0.0
     /// The last hand result came from MediaPipe (3D), not Vision (2D).
     @Published fileprivate(set) var isMediaPipe = false
+    /// Hand dropouts (80 ms to 1 s without a hand) in the last 5 s (§4.4).
+    @Published fileprivate(set) var dropouts = 0
 }
 
 /// The finger gun on the device: takes hand samples from a `HandTracker`, smooths the
@@ -92,6 +96,9 @@ final class FingerGunModel: ObservableObject {
     private var roomAim: RoomAimFilter
     private var aimSelector = AimSourceSelector()
     private var landing = LandingTracker()
+    /// §4.4: the crosshair stays up through short dropouts; the dropouts are counted.
+    private var coast = AimCoast()
+    private var gapMeter = HandGapMeter()
 
     /// The game objects the crosshair can land on (§2.4), from the mode that is running.
     var aimTargets: (@MainActor () -> (discs: [TargetDisc], spheres: [TargetSphere]))?
@@ -168,6 +175,7 @@ final class FingerGunModel: ObservableObject {
         trigger = GunTrigger(config: GunTriggerConfig(tuning: appliedTuning))
         filter.reset()
         roomAim.reset()
+        coast.reset()
         lastHandTime = nil
         updateHandRate(at: nil)
     }
@@ -202,9 +210,11 @@ final class FingerGunModel: ObservableObject {
         rateCount = 0
         guard time - lastPerfLog >= 5 else { return }
         lastPerfLog = time
+        let dropouts = gapMeter.takeCount()
+        if live.dropouts != dropouts { live.dropouts = dropouts }
         Log.event("perf", [
             "handHz": live.rateHz, "handMs": live.costMs, "wantedHz": handHz, "heat": Double(Self.heat.rawValue),
-            "mp": live.isMediaPipe ? 1 : 0,
+            "mp": live.isMediaPipe ? 1 : 0, "gaps": Double(dropouts),
         ])
     }
 
@@ -307,6 +317,7 @@ final class FingerGunModel: ObservableObject {
         roomAim.setConfig(Self.roomAimConfig(tuning))
         landing.fallbackM = LandingTracker(tuning: tuning).fallbackM
         landing.rangeHoldSec = LandingTracker(tuning: tuning).rangeHoldSec
+        coast.holdSec = tuning.aimCoastMs / 1000
         if !Self.usesRoomAim(tuning) { roomAim.reset() }
         if tuning.aimStyle != 1 { aimSelector.reset() }
     }
@@ -393,6 +404,16 @@ final class FingerGunModel: ObservableObject {
             }
             lastHandTime = time
             rateCount += 1
+            coast.seen(aim: filtered, fingertip: fingertipShown, timeSec: time)
+        }
+        var coasting = false
+        if sample == nil, let held = coast.hold(nowSec: time) {
+            filtered = held.aim
+            fingertipShown = held.fingertip
+            coasting = true
+        }
+        if let gap = gapMeter.update(handSeen: sample != nil, nowSec: time) {
+            Log.event("hand_gap", ["ms": gap * 1000, "cocked": gunState == .cocked ? 1 : 0])
         }
         isHandVisible = sample != nil
         updateReadings(at: time)
@@ -415,6 +436,7 @@ final class FingerGunModel: ObservableObject {
         if snapshot.handAbsent {
             filter.reset()
             roomAim.reset()
+            coast.reset()
             aimSelector.reset()
             landing.reset()
             if magazine.reload() {
@@ -428,6 +450,7 @@ final class FingerGunModel: ObservableObject {
         var frame = GunLive.Frame(aim: filtered, triggerTravel: snapshot.triggerTravel)
         if appliedTuning.aimStyle == 1, appliedTuning.aimLine { frame.fingertip = fingertipShown }
         frame.aimOffscreen = offscreen
+        frame.coasting = coasting
         frame.hideCrosshair = aimCheckActive
         frame.source = appliedTuning.aimStyle == 1 ? lastAimSource : .sight
         if wantsDetails {
@@ -489,6 +512,7 @@ final class FingerGunModel: ObservableObject {
                 "x": Double(point.x), "y": Double(point.y), "rounds": Double(remaining), "room": ray == nil ? 0 : 1,
                 "deep": snapshot.deepPullShot ? 1 : 0,
             ]
+            if let rule = snapshot.shotRule { fields["rule"] = Double(rule.rawValue) }
             if let start = snapshot.pullStartSec {
                 lastLatencyMs = (ProcessInfo.processInfo.systemUptime - start) * 1000
                 fields["latMs"] = lastLatencyMs

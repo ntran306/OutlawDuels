@@ -24,6 +24,7 @@ final class MediaPipeHands {
     private var landmarker: HandLandmarker?
     private var settings: Settings?
     private var lastTimestampMs = -1
+    private var errorCount = 0
     /// Set once starting failed for these settings; the pipeline then uses Vision.
     private(set) var failed = false
 
@@ -64,9 +65,18 @@ final class MediaPipeHands {
         // Video mode needs strictly rising timestamps.
         let timestampMs = max(Int((timeSec * 1000).rounded()), lastTimestampMs + 1)
         lastTimestampMs = timestampMs
-        guard let image = try? MPImage(pixelBuffer: buffer),
-              let result = try? landmarker.detect(videoFrame: image, timestampInMilliseconds: timestampMs),
-              let points = result.landmarks.first, points.count == HandLandmark.count,
+        let result: HandLandmarkerResult
+        do {
+            let image = try MPImage(pixelBuffer: buffer)
+            result = try landmarker.detect(videoFrame: image, timestampInMilliseconds: timestampMs)
+        } catch {
+            // A failed call looks like a lost hand on screen; log it so the two can be told
+            // apart (docs/AIM_AND_VISUALS.md §4.4): the first, then every 100th.
+            errorCount += 1
+            if errorCount == 1 || errorCount % 100 == 0 { Log.event("mp_error", ["count": Double(errorCount)]) }
+            return nil
+        }
+        guard let points = result.landmarks.first, points.count == HandLandmark.count,
               let world = result.worldLandmarks.first, world.count == HandLandmark.count
         else { return nil }
 

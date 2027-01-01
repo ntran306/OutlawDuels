@@ -86,6 +86,15 @@ public struct GunTriggerConfig: Sendable, Equatable {
     public var nearPullSec = 0.100
     /// While cocked, this many rejected frames in a row are reported once (§3.2 #5).
     public var rejectRunFrames = 5
+    /// Pull grace (docs/AIM_AND_VISUALS.md §3.2 #6): once a pull has begun, this many frames
+    /// that bounce back above `triggerPull` (but stay under `triggerReset`) keep the count.
+    public var pullGraceFrames = 1
+    /// Flick (§3.2 #6): a pull that reached `triggerPull` but came back to `triggerReset`
+    /// before it was confirmed still fires, on the frame it came back.
+    public var flickFire = true
+    /// Slow frames (§3.2 #6): when the gap to the previous frame is at least this, one pulled
+    /// frame fires (at 20 Hz and below two frames would take 100 ms). 0 = off.
+    public var slowFrameSec = 0.045
     /// Shortest time `shapeLostFrames` may span: its length at 30 Hz, less 5 %.
     var shapeLostMinSec: Double { Double(shapeLostFrames - 1) / 30 * 0.95 }
 
@@ -113,6 +122,9 @@ public struct GunTriggerConfig: Sendable, Equatable {
         nearPullBand = Float(t.gunNearPullBand)
         nearPullSec = t.gunNearPullMs / 1000
         rejectRunFrames = max(1, t.gunRejectRunFrames)
+        pullGraceFrames = max(0, t.gunPullGraceFrames)
+        flickFire = t.gunFlickFire
+        slowFrameSec = t.gunSlowFrameMs / 1000
     }
 }
 
@@ -131,6 +143,20 @@ public enum GunNote: UInt8, Sendable, Equatable {
     case lostCockedHand
     /// Cocked, `rejectRunFrames` frames in a row were rejected (low confidence or a spike).
     case rejectedRun
+}
+
+/// Which rule fired a shot (docs/AIM_AND_VISUALS.md §3.2), for the log.
+public enum ShotRule: UInt8, Sendable, Equatable {
+    /// `pullFrames` pulled frames (grace frames allowed between them).
+    case confirmed
+    /// One frame at or below `deepPull`.
+    case deep
+    /// One frame that fell by `fastPullDrop`.
+    case fast
+    /// One pulled frame after a gap of `slowFrameSec` or more.
+    case slow
+    /// The pull came back up before it was confirmed.
+    case flick
 }
 
 /// What `GunTrigger.update` reports for one tracker frame.
@@ -156,6 +182,8 @@ public struct GunSnapshot: Sendable, Equatable {
     public var notes: [GunNote] = []
     /// On a `shot` event: true when it fired on one frame by the deep-pull rule.
     public var deepPullShot = false
+    /// On a `shot` event: the rule that fired it.
+    public var shotRule: ShotRule?
 }
 
 /// Thumb-drop trigger state machine (PLAN.md §7.3).
@@ -165,6 +193,7 @@ public struct GunTrigger: Sendable {
 
     private var armCount = 0
     private var pullCount = 0
+    private var graceUsed = 0
     private var recockCount = 0
     private var shapeLostCount = 0
     private var shapeLostSince = 0.0
@@ -227,6 +256,7 @@ public struct GunTrigger: Sendable {
         var shotAimSec: Double?
         var pullStartSec: Double?
         var deepPullShot = false
+        var shotRule: ShotRule?
 
         if state != .none {
             shapeLostCount = shapeOff ? shapeLostCount + 1 : 0
@@ -250,12 +280,27 @@ public struct GunTrigger: Sendable {
             }
         case .cocked:
             lowestSinceCock = min(lowestSinceCock, m.trigger)
-            pullCount = m.trigger <= config.triggerPull ? pullCount + 1 : 0
-            if pullCount == 1 { pullStart = nowSec }
-            let fastPull = pullCount == 1 && previous.map {
+            let pulled = m.trigger <= config.triggerPull
+            var flick = false
+            if pulled {
+                pullCount += 1
+                graceUsed = 0
+                if pullCount == 1 { pullStart = nowSec }
+            } else if pullCount > 0, m.trigger < config.triggerReset, graceUsed < config.pullGraceFrames {
+                graceUsed += 1
+            } else {
+                flick = pullCount > 0 && config.flickFire && m.trigger >= config.triggerReset
+                pullCount = 0
+                graceUsed = 0
+            }
+            let firstPulled = pulled && pullCount == 1
+            let gap = previous.map { nowSec - $0.timeSec }
+            let fastPull = firstPulled && previous.map {
                 nowSec - $0.timeSec <= GunTriggerConfig.fastPullMaxGapSec && $0.trigger - m.trigger >= config.fastPullDrop
             } ?? false
-            let deepPull = pullCount == 1 && config.deepPull > 0 && m.trigger <= config.deepPull
+            let deepPull = firstPulled && config.deepPull > 0 && m.trigger <= config.deepPull
+            let slowPull = firstPulled && config.slowFrameSec > 0 && (gap ?? 0) >= config.slowFrameSec
+            let confirmed = pulled && pullCount >= config.pullFrames
             let isNear = m.trigger > config.triggerPull && m.trigger <= config.triggerPull + config.nearPullBand
             if isNear {
                 if nearSince == nil { nearSince = nowSec }
@@ -266,13 +311,16 @@ public struct GunTrigger: Sendable {
             } else {
                 nearSince = nil
             }
-            if pullCount >= config.pullFrames || fastPull || deepPull {
-                deepPullShot = deepPull && pullCount < config.pullFrames && !fastPull
+            if confirmed || fastPull || deepPull || slowPull || flick {
+                let rule: ShotRule = confirmed ? .confirmed : fastPull ? .fast : deepPull ? .deep : slowPull ? .slow : .flick
+                deepPullShot = rule == .deep
+                shotRule = rule
                 state = .fired
+                let startedAt = pullStart
                 resetCounters()
                 lastShotSec = nowSec
-                pullStartSec = pullStart
-                (shotAim, shotAimSec) = lookbackAim(nowSec: nowSec, current: fingertip)
+                pullStartSec = startedAt
+                (shotAim, shotAimSec) = lookbackAim(nowSec: nowSec, before: startedAt, current: fingertip)
                 events.append(.shot)
             }
         case .fired:
@@ -289,14 +337,15 @@ public struct GunTrigger: Sendable {
         return GunSnapshot(
             state: state, events: events, measures: m, triggerTravel: state == .none ? 0 : travel,
             handAbsent: false, shotAim: shotAim, shotAimSec: shotAimSec, pullStartSec: pullStartSec,
-            notes: notes, deepPullShot: deepPullShot)
+            notes: notes, deepPullShot: deepPullShot, shotRule: shotRule)
     }
 
-    /// Lookback rule: the newest sample in the last 250 ms whose trigger is fully cocked
-    /// (in [reset, glitch]); failing that the oldest sample in the window; failing that
-    /// the current one. Dropping the thumb jerks the hand, so the firing frame is not used.
-    private func lookbackAim(nowSec: Double, current: Vec2) -> (Vec2, Double) {
-        let window = history.filter { nowSec - $0.timeSec <= config.aimLookbackMaxSec }
+    /// Lookback rule: the newest sample in the last 250 ms, from before the pull began, whose
+    /// trigger is fully cocked (in [reset, glitch]); failing that the oldest sample in the
+    /// window; failing that the current one. Dropping the thumb jerks the hand, so the firing
+    /// frame is not used (nor, after a flick, the frame the thumb came back up on).
+    private func lookbackAim(nowSec: Double, before pullStart: Double, current: Vec2) -> (Vec2, Double) {
+        let window = history.filter { nowSec - $0.timeSec <= config.aimLookbackMaxSec && $0.timeSec < pullStart }
         if let cocked = window.last(where: { $0.trigger >= config.triggerReset && $0.trigger <= config.triggerGlitch }) {
             return (cocked.aim, cocked.timeSec)
         }
@@ -316,6 +365,7 @@ public struct GunTrigger: Sendable {
         lowestSinceCock = .infinity
         armCount = 0
         pullCount = 0
+        graceUsed = 0
         recockCount = 0
         shapeLostCount = 0
     }
