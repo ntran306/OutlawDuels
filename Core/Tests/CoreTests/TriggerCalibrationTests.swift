@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Core
 
@@ -100,5 +101,31 @@ import Testing
         #expect(cal.phase == .hold)
         cal.update(m(0.62), nowSec: 20.0)
         #expect(cal.phase == .failed)
+    }
+}
+
+@Suite struct TrackerThresholdTests {
+    @Test func visionUsesItsOwnPullAndReset() {
+        let flat = GunTriggerConfig(tuning: Tuning(), flat: true)
+        #expect(abs(flat.triggerPull - 0.36) < 1e-6)
+        #expect(abs(flat.triggerReset - 0.55) < 1e-6)
+        let deep = GunTriggerConfig(tuning: Tuning(), flat: false)
+        #expect(abs(deep.triggerPull - 0.30) < 1e-6)
+        #expect(abs(deep.triggerReset - 0.42) < 1e-6)
+        #expect(deep == GunTriggerConfig(tuning: Tuning()))
+    }
+
+    @Test func aCalibrationOnlyFitsItsOwnTracker() {
+        #expect(TriggerCalibration(cocked: 1.1, pulled: 0.2, flat: true).fits(flat: true))
+        #expect(!TriggerCalibration(cocked: 1.1, pulled: 0.2, flat: true).fits(flat: false))
+        #expect(!TriggerCalibration(cocked: 0.7, pulled: 0.2, flat: false).fits(flat: true))
+        #expect(TriggerCalibration(cocked: 0.7, pulled: 0.2).fits(flat: true))
+    }
+
+    @Test func anOldCalibrationWithoutTheTrackerStillDecodes() throws {
+        let data = Data("{\"cocked\":0.7,\"pulled\":0.2}".utf8)
+        let old = try JSONDecoder().decode(TriggerCalibration.self, from: data)
+        #expect(old.flat == nil)
+        #expect(abs(old.cocked - 0.7) < 1e-6)
     }
 }

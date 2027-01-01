@@ -126,6 +126,16 @@ public struct GunTriggerConfig: Sendable, Equatable {
         flickFire = t.gunFlickFire
         slowFrameSec = t.gunSlowFrameMs / 1000
     }
+
+    /// `flat`: the hand points come from Apple Vision (2D, docs/AIM_AND_VISUALS.md §3.2 #7),
+    /// whose thumb distances run larger; pull and reset then come from `gunVision...`.
+    public init(tuning t: Tuning, flat: Bool) {
+        self.init(tuning: t)
+        if flat {
+            triggerPull = Float(t.gunVisionTriggerPull)
+            triggerReset = Float(t.gunVisionTriggerReset)
+        }
+    }
 }
 
 public enum GunState: UInt8, Sendable, Equatable { case none, cocked, fired }

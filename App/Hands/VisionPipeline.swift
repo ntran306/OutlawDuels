@@ -93,6 +93,8 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private let mediaPipe = MediaPipeHands()
     /// Which tracker gave the last hand result: true = MediaPipe. Read by the debug readout.
     private var lastWasMediaPipe = false
+    /// MediaPipe was wanted but could not start, so Vision gave the last result.
+    private var lastMediaPipeFailed = false
 
     // Each request is used only on its own serial queue.
     private let handRequest: VNDetectHumanHandPoseRequest = {
@@ -177,6 +179,13 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         lock.lock()
         defer { lock.unlock() }
         return lastWasMediaPipe
+    }
+
+    /// True when MediaPipe was wanted for the last hand result but could not start.
+    func mediaPipeFailed() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastMediaPipeFailed
     }
 
     func setHandMinConfidence(_ value: Float) {
@@ -290,6 +299,7 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
                 handCost.sumSec += CACurrentMediaTime() - began
                 handCost.count += 1
                 lastWasMediaPipe = usesMediaPipe
+                lastMediaPipeFailed = wantsMediaPipe && !usesMediaPipe
                 let isWanted = mode == .play
                 lock.unlock()
                 guard isWanted else { return }

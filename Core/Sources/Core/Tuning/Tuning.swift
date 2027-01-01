@@ -89,6 +89,11 @@ public struct Tuning: Codable, Sendable, Equatable {
     /// pull; a pull that comes back up before it is confirmed still fires (flick); and one
     /// pulled frame fires when the frame gap is at least `gunSlowFrameMs` (0 = off).
     public var gunPullGraceFrames: Int = 1
+    /// §3.2 #7: pull and reset when the hand points come from Apple Vision (2D), which
+    /// measures a cocked thumb at about 1.1, not 0.68. From the user's recording 2027-01-01
+    /// (`drops_right`, 18 drops): the 0.30 / 0.42 pair caught 17, this pair 18.
+    public var gunVisionTriggerPull: Double = 0.36
+    public var gunVisionTriggerReset: Double = 0.55
     public var gunFlickFire: Bool = true
     public var gunSlowFrameMs: Double = 45
     /// Track the hand on every camera frame while the gun is up (docs/FEEL.md §2.2).

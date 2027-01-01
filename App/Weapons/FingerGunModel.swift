@@ -31,6 +31,8 @@ final class GunLive: ObservableObject {
     @Published fileprivate(set) var costMs = 0.0
     /// The last hand result came from MediaPipe (3D), not Vision (2D).
     @Published fileprivate(set) var isMediaPipe = false
+    /// MediaPipe was wanted but could not start (the log says why: `mp_start_failed`).
+    @Published fileprivate(set) var mediaPipeFailed = false
     /// Hand dropouts (80 ms to 1 s without a hand) in the last 5 s (§4.4).
     @Published fileprivate(set) var dropouts = 0
 }
@@ -206,6 +208,8 @@ final class FingerGunModel: ObservableObject {
         live.costMs = pipeline.takeHandCostMs() ?? 0
         let mediaPipe = pipeline.handTrackerIsMediaPipe()
         if live.isMediaPipe != mediaPipe { live.isMediaPipe = mediaPipe }
+        let failed = pipeline.mediaPipeFailed()
+        if live.mediaPipeFailed != failed { live.mediaPipeFailed = failed }
         rateWindowStart = time
         rateCount = 0
         guard time - lastPerfLog >= 5 else { return }
@@ -242,9 +246,14 @@ final class FingerGunModel: ObservableObject {
     @Published private(set) var calibrating: (phase: TriggerCalibrator.Phase, hold: Double, drops: Int)?
     private var calibrator: TriggerCalibrator?
 
+    /// The last hand result had 2D points only (Apple Vision): the trigger then uses Vision's
+    /// own thresholds and calibration (docs/AIM_AND_VISUALS.md §3.2 #7).
+    private var flatHands = false
+
     private func triggerConfig(for tuning: Tuning) -> GunTriggerConfig {
-        let base = GunTriggerConfig(tuning: tuning)
-        return triggerCalibration?.apply(to: base) ?? base
+        let base = GunTriggerConfig(tuning: tuning, flat: flatHands)
+        guard let calibration = triggerCalibration, calibration.fits(flat: flatHands) else { return base }
+        return calibration.apply(to: base)
     }
 
     private static func loadTriggerCalibration() -> TriggerCalibration? {
@@ -282,7 +291,8 @@ final class FingerGunModel: ObservableObject {
         }
         switch running.phase {
         case .done:
-            if let result = running.result {
+            if var result = running.result {
+                result.flat = flatHands
                 triggerCalibration = result
                 if let data = try? JSONEncoder().encode(result) {
                     UserDefaults.standard.set(data, forKey: Self.triggerCalibrationKey)
@@ -381,6 +391,14 @@ final class FingerGunModel: ObservableObject {
         var offscreen = false
         var rawTip: Vec2?
         var fingerDir = Vec2(0, 0)
+        if let sample {
+            let flat = !sample.worldM.contains { abs($0.z) > 1e-5 }
+            if flat != flatHands {
+                flatHands = flat
+                trigger.config = triggerConfig(for: appliedTuning)
+                Log.event("hand_points", ["flat": flat ? 1 : 0])
+            }
+        }
         if let sample, sample.viewport.count == HandLandmark.count {
             let fingertip = sample.viewport[HandLandmark.indexTip]
             rawTip = fingertip

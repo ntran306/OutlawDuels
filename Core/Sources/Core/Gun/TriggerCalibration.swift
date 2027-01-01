@@ -8,10 +8,19 @@ public struct TriggerCalibration: Codable, Sendable, Equatable {
     public var cocked: Float
     /// Median of the lowest trigger measure of each drop.
     public var pulled: Float
+    /// Measured on Apple Vision's 2D points (true) or MediaPipe's 3D ones (false); nil in
+    /// calibrations saved before 2027-01-01. The two trackers' values differ (§3.2 #7).
+    public var flat: Bool?
 
-    public init(cocked: Float, pulled: Float) {
+    public init(cocked: Float, pulled: Float, flat: Bool? = nil) {
         self.cocked = cocked
         self.pulled = pulled
+        self.flat = flat
+    }
+
+    /// True when it was measured on the same kind of hand points (or nobody knows).
+    public func fits(flat current: Bool) -> Bool {
+        flat.map { $0 == current } ?? true
     }
 
     /// The span must be at least this for a usable calibration.

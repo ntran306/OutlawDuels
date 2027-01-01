@@ -49,7 +49,6 @@ if let tuningPath {
     if !result.unknownKeys.isEmpty { print("unknown tuning keys: \(result.unknownKeys.joined(separator: ", "))") }
 }
 let tuning = store.current
-let config = GunTriggerConfig(tuning: tuning)
 
 var files: [String] = []
 for path in paths {
@@ -85,6 +84,9 @@ for file in files {
     }
     do {
         let recording = try HandReplayReader.parse(text)
+        // Vision-only recordings get Vision's thresholds, as in the app (AIM_AND_VISUALS.md §3.2 #7).
+        let flat = !recording.frames.contains { $0.mp != nil }
+        let config = GunTriggerConfig(tuning: tuning, flat: flat)
         let s = HandReplay.run(recording, config: config, minConfidence: Float(tuning.handJointMinConf))
         let handPercent = s.frames > 0 ? 100 * Double(s.handFrames) / Double(s.frames) : 0
         let row = pad((file as NSString).lastPathComponent, 44) + pad(recording.header.label ?? "-", 16)

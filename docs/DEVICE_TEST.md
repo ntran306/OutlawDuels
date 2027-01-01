@@ -319,8 +319,11 @@ Turn the debug readout on (three-finger tap). Its first line now starts with `MP
 
 After the first MediaPipe run (fingertip dropping out, some thumb drops not firing).
 
-- [ ] The readout's first word is MP, not VN: ______. If VN, MediaPipe did not start:
-      send the log lines `mp_start_failed` or `mp_error`.
+- [ ] The readout's first word is MP, not VN: ______. `VN, MP failed` means MediaPipe could
+      not start: send the log lines `mp_start_failed` and `mp_error`. (The 2027-01-01
+      recording was all VN; `docs/AIM_AND_VISUALS.md` §4.5 has the fix.)
+- [ ] Hold the hand so the wrist stays in the picture (not low in the right corner): the
+      first recording lost 10 % of frames mostly to an off-screen wrist.
 - [ ] Practice Range, 60 s of aiming and moving the hand around: `drop` in the readout
       stays at ______ or less per 5 s. When the hand drops out for a moment, the crosshair
       stays where it was (a little dimmer) instead of jumping to the middle.

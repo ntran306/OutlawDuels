@@ -546,7 +546,7 @@ private struct GunReadout: View {
         case .fired: "fired"
         }
         return String(
-            format: "%@ %.0f Hz %.0f ms  drop %d  %@  %@  lat %.0f ms", live.isMediaPipe ? "MP" : "VN", live.rateHz,
+            format: "%@ %.0f Hz %.0f ms  drop %d  %@  %@  lat %.0f ms", live.isMediaPipe ? "MP" : (live.mediaPipeFailed ? "VN, MP failed" : "VN"), live.rateHz,
             live.costMs, live.dropouts, name, live.frame.source == .finger ? "finger" : "sight", latencyMs)
     }
 

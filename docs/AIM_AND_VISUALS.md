@@ -270,6 +270,15 @@ twice at each. Fit three values by least squares on the ten shots:
    20 Hz and below, or the first result after a dropout), one pulled result fires. The
    `shot` line gains `rule` (0 confirmed, 1 deep, 2 fast, 3 slow, 4 flick), so the log shows
    which rule caught each drop and whether any of them fire when they should not (T2).
+7. **Thresholds per tracker** (added 2027-01-01 from the user's recording `drops_right`,
+   21 s at 60 Hz, 18 thumb drops, right hand, all Apple Vision): Vision's 2D measure puts a
+   cocked thumb at about 1.1 (median), not MediaPipe's 0.68, and its drops bottom out between
+   0.00 and 0.30. Replayed through `GunTrigger`: the old rules fired 14 of 18, the rules of #6
+   17 of 18, and #6 with pull 0.36 / reset 0.55 all 18 (and earlier: the 8.7 s drop 150 ms
+   sooner). So results with 2D points use `gunVisionTriggerPull` 0.36 and
+   `gunVisionTriggerReset` 0.55 (T); MediaPipe keeps 0.30 / 0.42. A trigger calibration now
+   records which kind of points it was made on (`flat`) and applies only to that kind.
+   The recording has no aiming without drops, so false shots (T2) are still unmeasured.
 
 ### 3.3 Transition table changes (`GunTrigger`, cocked state)
 
@@ -310,6 +319,24 @@ The first MediaPipe run showed the fingertip dropping out at times. Three change
 | MediaPipe thresholds | `handMpMinPresence` 0.5 → 0.4, `handMpMinTracking` 0.5 → 0.3: below them MediaPipe drops the track and runs palm detection on the whole picture again, which a fast or blurred hand often fails, so the hand goes missing for several frames |
 | Hold the crosshair | `AimCoast`: with no hand, the crosshair stays where the last hand frame put it for `aimCoastMs` 250 ms, drawn at 70 % opacity, instead of jumping to the middle at 35 %. It ends before `gunHandLostMs` 300 ms drops the gun. Shots still need a hand frame |
 | Measure them | `HandGapMeter`: a `hand_gap` log line (`ms`, `cocked`) for every gap of 80 ms to 1 s; `gaps` per 5 s in `perf`; `drop N` in the debug readout. `mp_error` (first, then every 100th) when the MediaPipe call itself fails, which also looks like a lost hand |
+
+### 4.5 Why MediaPipe did not run (added 2027-01-01)
+
+The user's recording `drops_right` has `mp` null and Vision points in every frame: MediaPipe
+did not start, and the game ran on Vision. `MPImage(pixelBuffer:)` accepts only
+`kCVPixelFormatType_32BGRA` (or one-channel float) buffers and throws for anything else
+([MPImage.swift](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/ios/vision/core/sources/MPImage.swift)),
+while ARKit's `capturedImage` is YCbCr 4:2:0, so every frame would have failed even after a
+start. Changes: each frame goes through Core Image into a pooled 32BGRA buffer, scaled to at
+most 960 px on the long side (T); the landmarker starts on the GPU and, if that throws, on the
+CPU; the readout says `VN, MP failed` when MediaPipe was wanted but could not start (the log
+line `mp_start_failed` has `reason` 0 = model missing, 1 = start threw, and `gpu`).
+
+Also from the recording: 129 of 1230 hand results (10 %) were dropped for a required joint
+under 0.3 confidence, 89 of them the wrist, 65 of those with the wrist outside the picture
+(the hand held low and right). During a drop those results also carry wrong shapes (index
+straightness 0.27–0.32 on a straight finger), so lowering `handJointMinConf` would let bad
+frames in; it stays 0.3. Keeping the wrist in the picture avoids most of them.
 
 Published speed: 17 ms CPU / 12 ms GPU per frame on a Pixel 6; the iPhone 12 number is (U)
 and is check D7. Sources: [setup](https://developers.google.com/edge/mediapipe/solutions/setup_ios.md),
