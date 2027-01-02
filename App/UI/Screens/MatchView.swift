@@ -126,6 +126,16 @@ struct MatchView: View {
         .overlay {
             if isDuel { TurnHint(duel: duel) }
         }
+        .overlay {
+            AimCheckCard(run: model.aimCheck)
+        }
+        .overlay {
+            if let state = gun.calibrating {
+                TriggerCalibrationCard(phase: state.phase, hold: state.hold, drops: state.drops) {
+                    gun.cancelTriggerCalibration()
+                }
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             // Self view placeholder until F5 decides its drawing (GUI.md §12 #4).
             RoundedRectangle(cornerRadius: 8)
@@ -144,9 +154,30 @@ struct MatchView: View {
                         Button("HIT ME") { vitals.takeGunHit() }
                             .buttonStyle(ThemeButtonStyle(kind: .secondary))
                             .frame(width: 120)
+                        HStack(spacing: 8) {
+                            Button("AIM CHECK") { model.aimCheck.start() }
+                                .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                                .frame(width: 140)
+                            if gun.aimCalibration != nil {
+                                Button("RESET") { gun.setAimCalibration(nil) }
+                                    .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                                    .frame(width: 90)
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            Button("CAL TRIGGER") { gun.startTriggerCalibration() }
+                                .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                                .frame(width: 150)
+                            if gun.triggerCalibration != nil {
+                                Button("RESET") { gun.clearTriggerCalibration() }
+                                    .buttonStyle(ThemeButtonStyle(kind: .secondary))
+                                    .frame(width: 90)
+                            }
+                        }
                     }
                     VStack(alignment: .leading, spacing: 1) {
                         GunReadout(live: gun.live, state: gun.gunState, latencyMs: gun.lastLatencyMs)
+                        Text(trackerLine)
                         if isDuel, !duel.opponentIsBot { Text("cover \(duel.cover?.label ?? "not checked")") }
                     }
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -186,6 +217,12 @@ struct MatchView: View {
         .onChange(of: vitals.hitCount) { _, _ in
             showHitTaken()
         }
+    }
+
+    /// The trigger thresholds in use (docs/AIM_AND_VISUALS.md §3.2 #2).
+    private var trackerLine: String {
+        guard let cal = gun.triggerCalibration else { return "trigger: plan values" }
+        return String(format: "trigger cal: pull %.2f reset %.2f", cal.pull, cal.reset)
     }
 
     // MARK: Recorder (PLAN.md §1B.6, §19.5)
@@ -266,7 +303,7 @@ struct MatchView: View {
     private func addShot(_ count: Int) {
         let fx = ShotFx(
             id: count, muzzle: gun.lastShotMuzzle, impact: gun.lastShotAim,
-            spinDeg: Double((count * 37) % 45))
+            spinDeg: Double((count * 37) % 45) - 22, muzzleDir: gun.lastShotMuzzleDir)
         shots.append(fx)
         if shots.count > maxShotEffects { shots.removeFirst(shots.count - maxShotEffects) }
         Task {
@@ -310,19 +347,23 @@ struct MatchView: View {
                 // People: a disc in the player colour above each neck (PLAN.md §1B.8).
                 // In a duel the mark comes from the other phone's pose instead (`PersonScene`).
                 ForEach(Array((isDuel ? [] : gun.sightings).enumerated()), id: \.offset) { _, sighting in
-                    PlayerMarker(sighting: sighting, color: Theme.playerColors[otherColorIndex], width: w, height: h)
+                    PlayerMarker(
+                        sighting: sighting, color: Theme.playerColors[otherColorIndex], width: w, height: h,
+                        zoom: model.cameraZoom)
                 }
 
                 // Hand landmarks, only with the debug readout on.
-                if model.debugOverlay { HandLayer(live: gun.live) }
+                if model.debugOverlay { HandLayer(live: gun.live, zoom: model.cameraZoom) }
 
-                // Shot effects: impact at the aimed point, flash and smoke at the finger.
+                // Shot effects (docs/AIM_AND_VISUALS.md §5): a streak from the fingertip to the
+                // aimed point, the impact there, flash and smoke out of the fingertip.
                 ForEach(shots) { fx in
+                    TracerStreak(from: point(fx.muzzle, w, h), to: point(fx.impact, w, h))
                     ImpactPuff(delay: impactDelay)
                         .position(point(fx.impact, w, h))
                     SmokePuff()
                         .position(point(fx.muzzle, w, h))
-                    MuzzleFlash(spinDeg: fx.spinDeg)
+                    MuzzleFlash(spinDeg: fx.spinDeg, angleDeg: fx.angleDeg(width: w, height: h))
                         .position(point(fx.muzzle, w, h))
                 }
 
@@ -347,7 +388,7 @@ struct MatchView: View {
                         .offset(y: -30)
                 }
 
-                Reticle(live: gun.live, isCocked: gun.gunState == .cocked, width: w, height: h)
+                Reticle(live: gun.live, isCocked: gun.gunState == .cocked, width: w, height: h, zoom: model.cameraZoom)
                     .offset(y: recoil)
             }
             .frame(width: w, height: h)
@@ -356,8 +397,10 @@ struct MatchView: View {
         .allowsHitTesting(false)
     }
 
+    /// A viewport point on the screen, with the camera zoom of docs/AIM_AND_VISUALS.md §6.
     private func point(_ p: Vec2, _ w: CGFloat, _ h: CGFloat) -> CGPoint {
-        CGPoint(x: CGFloat(p.x) * w, y: (1 - CGFloat(p.y)) * h)
+        let s = ViewportZoom.screen(p, zoom: model.cameraZoom)
+        return CGPoint(x: CGFloat(s.x) * w, y: (1 - CGFloat(s.y)) * h)
     }
 
     private var status: some View {
@@ -425,11 +468,44 @@ private struct Reticle: View {
     let isCocked: Bool
     let width: CGFloat
     let height: CGFloat
+    var zoom: Float = 1
+
+    private func screen(_ p: Vec2) -> CGPoint {
+        let s = ViewportZoom.screen(p, zoom: zoom)
+        return CGPoint(x: CGFloat(s.x) * width, y: (1 - CGFloat(s.y)) * height)
+    }
 
     var body: some View {
         let aim = live.frame.aim ?? Vec2(0.5, 0.5)
-        let ring = 26 - 14 * CGFloat(live.frame.triggerTravel)
+        let aimPoint = screen(aim)
         ZStack {
+            // docs/AIM_AND_VISUALS.md §2.4: the line out of the finger to where it lands.
+            if isCocked, !live.frame.hideCrosshair, let tip = live.frame.fingertip, live.frame.aim != nil {
+                Path { path in
+                    path.move(to: screen(tip))
+                    path.addLine(to: aimPoint)
+                }
+                .stroke(Theme.hudWhite.opacity(0.35), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 6]))
+            }
+            reticle
+                .opacity(reticleOpacity)
+                .position(aimPoint)
+        }
+        .frame(width: width, height: height)
+    }
+
+    /// Hidden for AIM CHECK; faint without a hand; dimmer when held through a dropout (§4.4)
+    /// or clamped to the edge.
+    private var reticleOpacity: Double {
+        if live.frame.hideCrosshair { return 0 }
+        if live.frame.aim == nil { return 0.35 }
+        if live.frame.coasting { return 0.7 }
+        return live.frame.aimOffscreen ? 0.5 : 1
+    }
+
+    private var reticle: some View {
+        let ring = 26 - 14 * CGFloat(live.frame.triggerTravel)
+        return ZStack {
             Circle()
                 .stroke(Theme.sun, lineWidth: 1.5)
                 .frame(width: ring, height: ring)
@@ -441,16 +517,15 @@ private struct Reticle: View {
                 .fill(Theme.hudWhite)
                 .frame(width: 6, height: 6)
         }
-        .opacity(live.frame.aim == nil ? 0.35 : 1)
-        .position(x: CGFloat(aim.x) * width, y: (1 - CGFloat(aim.y)) * height)
     }
 }
 
 private struct HandLayer: View {
     @ObservedObject var live: GunLive
+    var zoom: Float = 1
 
     var body: some View {
-        HandDots(points: live.frame.hand).fill(Theme.hudWhite.opacity(0.7))
+        HandDots(points: live.frame.hand.map { ViewportZoom.screen($0, zoom: zoom) }).fill(Theme.hudWhite.opacity(0.7))
     }
 }
 
@@ -462,6 +537,7 @@ private struct GunReadout: View {
     var body: some View {
         Text(tracking)
         Text(measures)
+        if let problem = live.tracker.problem { Text("MP: \(problem)").lineLimit(2) }
     }
 
     private var tracking: String {
@@ -470,7 +546,14 @@ private struct GunReadout: View {
         case .cocked: "cocked"
         case .fired: "fired"
         }
-        return String(format: "hand %.0f Hz %.0f ms  %@  lat %.0f ms", live.rateHz, live.costMs, name, latencyMs)
+        return String(
+            format: "%@ %.0f Hz %.0f ms  drop %d  %@  %@  lat %.0f ms", trackerName, live.rateHz,
+            live.costMs, live.dropouts, name, live.frame.source == .finger ? "finger" : "sight", latencyMs)
+    }
+
+    private var trackerName: String {
+        let failed = live.tracker.engine == .vision && live.tracker.problem != nil
+        return live.tracker.engine.label + (failed ? ", MP failed" : "")
     }
 
     private var measures: String {
@@ -486,16 +569,18 @@ private struct PlayerMarker: View {
     let color: Color
     let width: CGFloat
     let height: CGFloat
+    var zoom: Float = 1
 
     var body: some View {
-        let shoulders = CGFloat(sighting.shoulderWidth) * width
+        let shoulders = CGFloat(sighting.shoulderWidth) * width * CGFloat(zoom)
+        let anchor = ViewportZoom.screen(sighting.anchor, zoom: zoom)
         let size = min(44, max(16, shoulders * 0.5))
         let lift = max(34, shoulders * 0.9)
         Circle()
             .fill(color)
             .frame(width: size, height: size)
             .hudShadow()
-            .position(x: CGFloat(sighting.anchor.x) * width, y: (1 - CGFloat(sighting.anchor.y)) * height - lift)
+            .position(x: CGFloat(anchor.x) * width, y: (1 - CGFloat(anchor.y)) * height - lift)
     }
 }
 

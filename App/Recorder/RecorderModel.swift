@@ -26,6 +26,7 @@ final class RecordingWriter: @unchecked Sendable {
     private let device: String
     private let viewAspect: Double
     private let label: String
+    private let tracker: HandTrackerStatus
     private var handle: FileHandle?
     private var buffer = Data()
     private var wroteHeader = false
@@ -33,7 +34,7 @@ final class RecordingWriter: @unchecked Sendable {
     private var bytes = 0
     private var finished = false
 
-    init?(url: URL, device: String, viewAspect: Double, label: String) {
+    init?(url: URL, device: String, viewAspect: Double, label: String, tracker: HandTrackerStatus) {
         guard FileManager.default.createFile(atPath: url.path, contents: nil),
               let handle = try? FileHandle(forWritingTo: url)
         else { return nil }
@@ -42,17 +43,16 @@ final class RecordingWriter: @unchecked Sendable {
         self.device = device
         self.viewAspect = viewAspect
         self.label = label
+        self.tracker = tracker
     }
 
     func append(_ frame: RecordingFrame, camera: CameraInfo) {
         queue.async { [self] in
             guard !finished else { return }
             if !wroteHeader {
-                let info = Bundle.main.infoDictionary
-                let app = "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
                 let header = RecordingHeader(
-                    camera: camera, device: device, viewAspect: viewAspect, label: label, app: app,
-                    os: ProcessInfo.processInfo.operatingSystemVersionString)
+                    camera: camera, device: device, viewAspect: viewAspect, label: label, app: BuildInfo.text,
+                    os: ProcessInfo.processInfo.operatingSystemVersionString, tracker: tracker)
                 write(header.jsonLine())
                 wroteHeader = true
             }
@@ -88,6 +88,16 @@ final class RecordingWriter: @unchecked Sendable {
         bytes += buffer.count
         buffer.removeAll(keepingCapacity: true)
     }
+}
+
+/// Which build this is, e.g. "0.0.1 (1) 4868b2b": version, build number and commit.
+enum BuildInfo {
+    static let commit = Bundle.main.infoDictionary?["ODCommit"] as? String ?? "?"
+    static let text: String = {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        return "\(version) (\(info?["CFBundleVersion"] as? String ?? "?")) \(commit)"
+    }()
 }
 
 /// Records hand-tracker frames to `Documents/telemetry/rec_<unixMs>_<slug>.jsonl`
@@ -185,7 +195,10 @@ final class RecorderModel: ObservableObject {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let unixMs = Int64(Date().timeIntervalSince1970 * 1000)
         let url = folder.appendingPathComponent("rec_\(unixMs)_\(preset.slug).jsonl")
-        guard let writer = RecordingWriter(url: url, device: Device.model, viewAspect: viewAspect, label: preset.slug) else {
+        guard let writer = RecordingWriter(
+            url: url, device: Device.model, viewAspect: viewAspect, label: preset.slug,
+            tracker: pipeline.handTrackerStatus())
+        else {
             status = "COULD NOT CREATE THE FILE"
             Log.message("recording_failed", url.lastPathComponent)
             reset()

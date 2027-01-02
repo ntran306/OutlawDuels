@@ -117,6 +117,11 @@ final class PracticeRangeMode: ObservableObject {
     /// room-space shot ray of PLAN.md §1B.2 (the lookback sample's own camera pose) when
     /// `Tuning.aimRoomSpace` is on; otherwise the ray goes through `aim` with the current
     /// camera pose.
+    /// The standing targets, for the crosshair's landing point (docs/AIM_AND_VISUALS.md §2.4).
+    var liveDiscs: [TargetDisc] {
+        range?.targets.map(\.disc) ?? []
+    }
+
     func handleShot(aim: Vec2, ray roomRay: Ray? = nil) {
         guard var round = range, let view = holder.view else { return }
         let ray: Ray
@@ -128,6 +133,10 @@ final class PracticeRangeMode: ObservableObject {
         }
         let (outcome, events) = round.shoot(ray: ray, at: now)
         range = round
+        // docs/AIM_AND_VISUALS.md §8: the hit target falls the way the shot pushes it.
+        if outcome.counted, outcome.points > 0, outcome.result.kind == .rangeTarget {
+            scene.knockDown(id: outcome.result.targetId, at: outcome.result.impact)
+        }
         apply(events)
         guard outcome.counted else { return }
 

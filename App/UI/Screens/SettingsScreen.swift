@@ -1,3 +1,4 @@
+import Core
 import SwiftUI
 
 /// Settings (GUI.md §4). Pass 1 holds the debug toggle and the dev-server rows of
@@ -35,6 +36,32 @@ struct SettingsScreen: View {
                         NameField(text: $name) { model.setName(name) }
                             .multilineTextAlignment(.trailing)
                     }
+                }
+                .reveal(model, 2)
+
+                // docs/AIM_AND_VISUALS.md §6: digital zoom of the camera picture.
+                row {
+                    VStack(alignment: .leading, spacing: Theme.s2) {
+                        label("CAMERA ZOOM")
+                        HStack(spacing: Theme.s2) {
+                        ForEach(ViewportZoom.steps, id: \.self) { step in
+                            Button {
+                                model.cameraZoom = step
+                            } label: {
+                                Text(zoomText(step))
+                                    .font(Theme.button)
+                                    .foregroundStyle(model.cameraZoom == step ? Theme.night : Theme.cream)
+                                    .frame(minWidth: 52, minHeight: 36)
+                                    .background(
+                                        model.cameraZoom == step ? Theme.sun : Theme.cream.opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            .accessibilityLabel("Zoom \(zoomText(step))")
+                            .accessibilityAddTraits(model.cameraZoom == step ? .isSelected : [])
+                        }
+                        }
+                    }
+                    .padding(.vertical, Theme.s2)
                 }
                 .reveal(model, 2)
 
@@ -99,6 +126,10 @@ struct SettingsScreen: View {
             draft = dev.address
             name = model.playerName
         }
+    }
+
+    private func zoomText(_ step: Float) -> String {
+        String(format: "%gx", Double(step))
     }
 
     private func label(_ text: String) -> some View {

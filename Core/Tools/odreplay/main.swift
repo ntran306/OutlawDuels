@@ -49,7 +49,6 @@ if let tuningPath {
     if !result.unknownKeys.isEmpty { print("unknown tuning keys: \(result.unknownKeys.joined(separator: ", "))") }
 }
 let tuning = store.current
-let config = GunTriggerConfig(tuning: tuning)
 
 var files: [String] = []
 for path in paths {
@@ -85,12 +84,20 @@ for file in files {
     }
     do {
         let recording = try HandReplayReader.parse(text)
+        // Vision-only recordings get Vision's thresholds, as in the app (AIM_AND_VISUALS.md §3.2 #7).
+        let flat = !recording.frames.contains { $0.mp != nil }
+        let config = GunTriggerConfig(tuning: tuning, flat: flat)
         let s = HandReplay.run(recording, config: config, minConfidence: Float(tuning.handJointMinConf))
         let handPercent = s.frames > 0 ? 100 * Double(s.handFrames) / Double(s.frames) : 0
         let row = pad((file as NSString).lastPathComponent, 44) + pad(recording.header.label ?? "-", 16)
             + String(format: "%5d %4d %6.1f %5.1f %6.1f %6d %6d %5d",
                      s.lines, s.badLines, s.durationSec, s.rateHz, handPercent, s.shots, s.cocks, s.losts)
         print(row)
+        let vision = recording.frames.filter { $0.vis != nil }.count
+        let mediaPipe = recording.frames.filter { $0.mp != nil }.count
+        print("    app \(recording.header.app ?? "?"), tracker \(recording.header.hand ?? "not recorded")"
+            + ", frames: MediaPipe \(mediaPipe), Vision \(vision)"
+            + (recording.header.handProblem.map { ", problem: \($0)" } ?? ""))
         if showTimes, !s.shotTimesSec.isEmpty {
             print("    shots at " + s.shotTimesSec.map { String(format: "%.2f", $0) }.joined(separator: " "))
         }

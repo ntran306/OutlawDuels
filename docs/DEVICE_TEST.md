@@ -1,4 +1,4 @@
-# Device test checklist — iPhone 12
+# Device test checklist — iPhone 12 Pro
 
 Written 2026-12-23 for the first device run (`PLAN.md` §17 "Order from here", step 1).
 Every build since 0c is stacked untested, so go top to bottom: a failure early on (signing,
@@ -227,6 +227,114 @@ Needs one bystander, without a phone, and a doorway. Debug readout on, dev serve
 - [ ] Render fps with COVER TEST on ______, off ______ (target >= 55 for both).
 
 Each shot also goes to the log as `cover_pull`, so the numbers can be tuned afterwards.
+
+## 12. Flash, tracer and missed thumb drops (added 2026-12-31, `docs/AIM_AND_VISUALS.md` step A)
+
+- [ ] D0: the log has one `video_format_offered` line per format the phone offers. List the
+      sizes and rates (for the zoom setting): ______. `video_format` still reads 1280 x 720 @ 60.
+- [ ] E1: each shot shows a cone of fire coming out of the fingertip, pointing the way the
+      finger points, then smoke rising from the fingertip, a short streak out to the
+      crosshair and the impact there. Is the flash clearly at the finger, apart from the
+      impact? ______ Too big, too small, too long? ______
+- [ ] A hard thumb drop (thumb right down on the finger) fires on its first frame: the
+      `shot` log line has `deep` 1. Out of 20 hard drops, how many have `deep` 1? ______
+- [ ] Miss lines: do 20 drops the way that sometimes fails. For each one that does not fire,
+      the log should show why:
+      - `near_pull` (the thumb came down but stopped just short; `lowest` is how low it got,
+        `pull` is the threshold),
+      - `lost_cocked` (`reason` 0 = the gun shape was lost, 1 = the hand left the view),
+      - `rejected_run` (several frames in a row the tracker was unsure of the hand).
+      Misses ______ of 20; lines seen: ______. Send the log; these numbers set step B.
+
+## 13. MediaPipe, trigger calibration and the finger ray (added 2026-12-31, steps B and C)
+
+Turn the debug readout on (three-finger tap). Its first line now starts with `MP` (MediaPipe,
+3D) or `VN` (Vision, 2D) and says `finger` or `sight` for the ray the crosshair follows.
+
+- [ ] The readout says `MP`. `MP CPU` or `VN, MP failed` also work, but send the error text
+      shown under it (or a recording: it holds the same text).
+- [ ] With the readout on, the white hand dots sit on your real hand (MediaPipe's points are
+      turned upright by the app; if the dots are rotated or mirrored, say which way).
+- [ ] `MP` cost: `hand __ Hz __ ms` with the gun up ______ Hz, ______ ms (target >= 30 Hz,
+      <= 20 ms). Same with `handMpGpu` false: ______ Hz, ______ ms.
+- [ ] T1: 50 deliberate thumb drops with the finger pointing into the room: shots ______
+      (target >= 49). Send the log, so the `near_pull` and `lost_cocked` lines can be read.
+- [ ] T2: 5 min of aiming and moving without dropping the thumb: shots ______ (target <= 1).
+- [ ] CAL TRIGGER (debug controls): hold the gun cocked about 2 s, then drop and lift the
+      thumb three times. The card says TRIGGER SET and the readout shows `trigger cal: pull
+      __ reset __`. Then T1 again: ______ of 50. RESET goes back to the plan values.
+- [ ] D3 first (if this fails, the rest of the aim checks mean nothing): point the finger at
+      the far wall, then the floor, then the left wall. The crosshair goes to each, and the
+      readout says `finger`. If the crosshair goes up when you point down or the other way
+      round, set `aimFingerZSign` to -1 in `tools/tuning.json` and try again: ______.
+- [ ] D1: keep the hand still and turn only the finger about 10 degrees right: the crosshair
+      moves right by about as much. Then slide the whole hand 10 cm sideways with the finger
+      kept parallel: the crosshair on a target 3 m away barely moves. ______
+- [ ] A dashed line runs from the fingertip to the crosshair while the gun is cocked. Useful
+      or in the way? ______ (`aimLine` false turns it off.)
+- [ ] D2: 20 shots at a Practice Range target 3 m away: every impact lands where the
+      crosshair was. ______
+- [ ] D4: hold still on a target 3 m away for 5 s: does the crosshair sit still enough to
+      hit a 0.25 m target? Hit rate over a 60 s round: ______ %.
+- [ ] D6: cover two fingers with the other hand: the readout goes to `sight` and the
+      crosshair does not jump. ______
+- [ ] Compare with the old aim: `aimStyle` 0 in `tools/tuning.json` (crosshair on the
+      fingertip). Which feels better? ______
+
+## 14. Camera zoom (added 2026-12-31, step E)
+
+- [ ] Settings shows CAMERA ZOOM with 1x, 1.25x, 1.5x and 2x. Pick 1.5x and start the
+      Practice Range: the picture is bigger and the targets still sit where they belong.
+- [ ] Z1: at 1.5x and at 2x, 20 shots at a target 3 m away: impacts land on the crosshair
+      (D2 again). ______ Render fps at 2x ______ (target >= 55).
+- [ ] With the finger ray, the hand can sit below the picture's edge and the crosshair still
+      follows where the finger points. ______
+- [ ] At 1.5x the log's `video_format` line should read 1920 x 1440 if the phone offers it
+      (§12 D0 lists what it offers). Sharp enough at 2x? ______
+
+## 15. Models and falling targets (added 2026-12-31, steps F and G)
+
+- [ ] Practice Range: the nearest target is a burlap dummy with a hat on a spring post, the
+      others are plywood outlaw cut-outs with the rings on their chest, each on a post down
+      to the floor. Do they stand on the floor, not float or sink? ______
+- [ ] Each new target rises from the ground in about half a second.
+- [ ] F1: a hit in the middle tips the target onto its back with a bounce; a hit on its left
+      or right third tips it to that side. It lies there briefly, then goes. ______
+- [ ] Five targets falling at once: render stays >= 55 fps. ______
+- [ ] Colours look flat and in the High Noon palette, not dark or shiny. ______
+- [ ] CAL TRIGGER shows a cream outline of the finger gun: thumb up while you hold it, thumb
+      down while you drop. Is it clear what to do? ______
+- [ ] If any of this is missing, the log has `model_missing` (`kind` 0 cut-out, 1 dummy).
+
+## 16. AIM CHECK (added 2026-12-31, step D)
+
+- [ ] Practice Range, debug controls: AIM CHECK. A gold ball appears 3 m ahead and the
+      crosshair disappears. Point at the ball by feel and fire twice; it moves left, right,
+      up and down (10 shots). The card then says AIM SET with how far off you were: ______.
+- [ ] D2 and D4 again with the correction on: hit rate ______ % (before: ______ %).
+- [ ] RESET (next to AIM CHECK) removes the correction.
+
+## 17. Dropouts and missed thumb drops (added 2027-01-01)
+
+After the first MediaPipe run (fingertip dropping out, some thumb drops not firing).
+
+- [ ] The menu's bottom line ends with the commit of the build: ______ (compare with what
+      `tools/install.ps1` printed).
+- [ ] The readout's first word is MP, MP CPU or VN: ______. If a line starting with `MP:` is
+      under it, its text: ______.
+- [ ] Pause the Practice Range and go on: thumb drops fire as well as before the pause. (Until
+      2027-01-02 a pause put the trigger back to the wrong thresholds.) ______
+- [ ] Two recordings, sent together: 50 THUMB DROPS · RIGHT, and HOLD COCKED · NO DROPS while
+      aiming around. The second one is needed to tell false shots.
+- [ ] Hold the hand so the wrist stays in the picture (not low in the right corner): the
+      first recording lost 10 % of frames mostly to an off-screen wrist.
+- [ ] Practice Range, 60 s of aiming and moving the hand around: `drop` in the readout
+      stays at ______ or less per 5 s. When the hand drops out for a moment, the crosshair
+      stays where it was (a little dimmer) instead of jumping to the middle.
+- [ ] 50 deliberate thumb drops: ______ shots (T1 wants >= 49). Quick flicks count too.
+- [ ] 5 min of aiming and moving without dropping the thumb: ______ shots (T2 wants <= 1).
+      If there are false shots, set `gunFlickFire` to false in `tools/tuning.json` and say so.
+- [ ] If the crosshair now feels sticky or slow, try `aimCoastMs` 0 and compare: ______.
 
 ## Results
 

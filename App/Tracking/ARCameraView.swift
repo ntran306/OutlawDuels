@@ -14,6 +14,9 @@ struct ARCameraView: UIViewRepresentable {
     var pipeline: VisionPipeline?
     /// Receives the view so modes can cast rays and place entities.
     var holder: ARViewHolder?
+    /// Zoomed in (docs/AIM_AND_VISUALS.md §6): ask for the 1920 x 1440 format at 60 fps
+    /// when the phone offers it, so the enlarged picture stays sharper. Read when the view starts.
+    var sharpFormat = false
 
     @MainActor
     final class Coordinator: NSObject {
@@ -70,7 +73,21 @@ struct ARCameraView: UIViewRepresentable {
         config.planeDetection = []
         config.environmentTexturing = .none
         config.isLightEstimationEnabled = false
-        if let format = ARWorldTrackingConfiguration.supportedVideoFormats.first(where: {
+        // Every format this phone offers, once per session start (docs/AIM_AND_VISUALS.md §9 D0):
+        // the zoom of §6 picks a sharper one when the phone has it.
+        for (index, format) in ARWorldTrackingConfiguration.supportedVideoFormats.enumerated() {
+            Log.event("video_format_offered", [
+                "i": Double(index),
+                "w": Double(format.imageResolution.width),
+                "h": Double(format.imageResolution.height),
+                "fps": Double(format.framesPerSecond),
+            ])
+        }
+        let formats = ARWorldTrackingConfiguration.supportedVideoFormats
+        let sharp = sharpFormat ? formats.first(where: {
+            $0.imageResolution.width == 1920 && $0.imageResolution.height == 1440 && $0.framesPerSecond == 60
+        }) : nil
+        if let format = sharp ?? formats.first(where: {
             $0.imageResolution.width == 1280 && $0.imageResolution.height == 720 && $0.framesPerSecond == 60
         }) {
             config.videoFormat = format

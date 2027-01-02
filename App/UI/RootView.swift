@@ -17,11 +17,16 @@ struct RootView: View {
                         onThreeFingerTap: { model.showLog.toggle() },
                         onFirstFrame: { model.cameraFrameArrived() },
                         pipeline: model.gun.pipeline,
-                        holder: model.arHolder)
+                        holder: model.arHolder,
+                        sharpFormat: model.cameraZoom >= 1.5)
                         .onAppear {
                             model.gun.pipeline.setViewAspect(Float(geo.size.width / max(1, geo.size.height)))
                         }
+                        // Digital zoom (docs/AIM_AND_VISUALS.md §6): camera picture and 3D
+                        // objects scale together, so they stay aligned.
+                        .scaleEffect(CGFloat(model.cameraZoom))
                 }
+                .clipped()
                 .ignoresSafeArea()
             }
 
@@ -50,7 +55,7 @@ struct RootView: View {
         .statusBarHidden(true)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .preferredColorScheme(.dark)
-        .onAppear { Log.event("app_started") }
+        .onAppear { Log.message("app_started", BuildInfo.text) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.appWentToBackground() }
         }

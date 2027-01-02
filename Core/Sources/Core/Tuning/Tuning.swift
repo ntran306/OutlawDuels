@@ -78,12 +78,44 @@ public struct Tuning: Codable, Sendable, Equatable {
     /// Fast pull (docs/FEEL.md §2.2): fire on one frame when the trigger fell by at least
     /// this since the previous frame. 9 = off, until recordings show it is safe; try 0.20.
     public var gunFastPullDrop: Double = 9
+    /// docs/AIM_AND_VISUALS.md §3.2: one frame fires at or below this trigger value; 0 = off.
+    public var gunDeepPull: Double = 0.22
+    /// §3.2 #5: a cocked trigger within this band above `gunTriggerPull` for `gunNearPullMs`
+    /// is logged as `near_pull`; rejected frames in a row while cocked as `rejected_run`.
+    public var gunNearPullBand: Double = 0.08
+    public var gunNearPullMs: Double = 100
+    public var gunRejectRunFrames: Int = 5
+    /// §3.2 #6: frames that may bounce back above the pull threshold without restarting the
+    /// pull; a pull that comes back up before it is confirmed still fires (flick); and one
+    /// pulled frame fires when the frame gap is at least `gunSlowFrameMs` (0 = off).
+    public var gunPullGraceFrames: Int = 1
+    /// §3.2 #7: pull and reset when the hand points come from Apple Vision (2D), which
+    /// measures a cocked thumb at about 1.1, not 0.68. From the user's recording 2027-01-01
+    /// (`drops_right`, 18 drops): the 0.30 / 0.42 pair caught 17, every pull from 0.33 to 0.70
+    /// all 18. The weakest drop reached 0.30, a cocked thumb stayed above 0.8.
+    public var gunVisionTriggerPull: Double = 0.45
+    public var gunVisionTriggerReset: Double = 0.65
+    public var gunFlickFire: Bool = true
+    public var gunSlowFrameMs: Double = 45
     /// Track the hand on every camera frame while the gun is up (docs/FEEL.md §2.2).
     public var handFullRateWhenArmed: Bool = true
     public var gunAimLookbackMaxMs: Double = 250
 
     /// Minimum Vision confidence for the wrist, index finger and middle MCP (§1B.7 uses the same 0.3).
     public var handJointMinConf: Double = 0.3
+    /// docs/AIM_AND_VISUALS.md §4: 1 = MediaPipe Hand Landmarker (3D points), 0 = Apple Vision
+    /// (2D). MediaPipe falls back to Vision by itself if it cannot start.
+    public var handTracker: Int = 1
+    /// MediaPipe delegate: true = GPU, false = CPU (D7 picks the cheaper on the iPhone 12).
+    public var handMpGpu: Bool = true
+    public var handMpMinDetect: Double = 0.5
+    /// Presence and tracking lowered from MediaPipe's 0.5 (2027-01-01, first MediaPipe test:
+    /// the fingertip dropped out): below them MediaPipe drops the track and searches the
+    /// whole picture again, which fast or blurred hands often fail.
+    public var handMpMinPresence: Double = 0.4
+    public var handMpMinTracking: Double = 0.3
+    /// After the hand drops out, keep the crosshair where it was for this long (ms); 0 = off.
+    public var aimCoastMs: Double = 250
     /// Length of one recording, seconds (§1B.6, §19.5).
     public var recDurationS: Double = 60
     public var recLeadInS: Double = 3
@@ -97,6 +129,28 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var aimSigmaARadS2: Double = 12
     public var aimV0RadS: Double = 1.5
     public var reticlePredictMaxMs: Double = 80
+
+    // docs/AIM_AND_VISUALS.md §2: the finger ray and where the crosshair lands
+    /// 1 = finger ray (falls back to the sight ray by itself, §2.6), 0 = always the sight ray.
+    public var aimStyle: Int = 1
+    public var aimFingerLineWeight: Double = 0.75
+    public var aimFingerMinDepthM: Double = 0.12
+    public var aimFingerMaxDepthM: Double = 0.90
+    public var aimFingerMaxRmsPx: Double = 12
+    /// +1: MediaPipe's world z grows away from the lens; -1 flips it ((U), device check D3).
+    public var aimFingerZSign: Double = 1
+    /// The finger ray's direction filter (the sight ray keeps `aimSigmaZRad`, `aimSigmaARadS2`).
+    public var aimFingerSigmaZRad: Double = 0.010
+    public var aimFingerSigmaARadS2: Double = 4
+    /// The fingertip position filter, metres and metres / s^2.
+    public var aimOriginSigmaZM: Double = 0.008
+    public var aimOriginSigmaAMs2: Double = 3
+    /// No surface found: the crosshair sits this far along the ray, or at the last surface's
+    /// range if that is under `aimLandingHoldMs` old.
+    public var aimLandingFallbackM: Double = 6
+    public var aimLandingHoldMs: Double = 1000
+    /// The dashed line from the fingertip to the crosshair while cocked.
+    public var aimLine: Bool = true
 
     // §5.1 Kalman filters: measurement sigma and acceleration sigma per signal
     public var fingertipSigmaZ: Double = 0.004      // viewport units

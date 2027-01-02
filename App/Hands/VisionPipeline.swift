@@ -26,7 +26,9 @@ private struct PixelBufferBox: @unchecked Sendable {
     let buffer: CVPixelBuffer
 }
 
-/// Runs Apple Vision on the AR camera frames: one hand at the rate of `HandRate` and, when
+/// Runs the hand tracker on the AR camera frames (MediaPipe, or Apple Vision when MediaPipe is
+/// off or cannot start; docs/AIM_AND_VISUALS.md §4), and Apple Vision for the rest: one hand at
+/// the rate of `HandRate` and, when
 /// wanted, body poses at 10 Hz (PLAN.md §10.8, §1B.7 `BODY_POSE_HZ`). A frame is skipped, never
 /// queued, while the previous result of that detector has not returned.
 ///
@@ -84,6 +86,13 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private var bodyEnabled = false
     private var onHand: HandResultHandler?
     private var onBodies: BodyCallback?
+    /// docs/AIM_AND_VISUALS.md §4: MediaPipe when wanted and it starts, else Vision.
+    private var useMediaPipe = true
+    private var mediaPipeSettings = MediaPipeHands.Settings()
+    /// Used only on `handQueue`.
+    private let mediaPipe = MediaPipeHands()
+    /// What gave the last hand result. Read by the debug readout and the recorder.
+    private var handStatus = HandTrackerStatus(engine: .vision)
 
     // Each request is used only on its own serial queue.
     private let handRequest: VNDetectHumanHandPoseRequest = {
@@ -153,6 +162,20 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         lock.lock()
         bodyEnabled = on
         lock.unlock()
+    }
+
+    /// docs/AIM_AND_VISUALS.md §4: `Tuning.handTracker` and the MediaPipe settings.
+    func setHandTracker(mediaPipe: Bool, settings: MediaPipeHands.Settings) {
+        lock.lock()
+        useMediaPipe = mediaPipe
+        mediaPipeSettings = settings
+        lock.unlock()
+    }
+
+    func handTrackerStatus() -> HandTrackerStatus {
+        lock.lock()
+        defer { lock.unlock() }
+        return handStatus
     }
 
     func setHandMinConfidence(_ value: Float) {
@@ -231,6 +254,8 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         let bodyCallback = onBodies
         let recordCallback = onRecord
         let minConfidence = handMinConfidence
+        let wantsMediaPipe = useMediaPipe
+        let mpSettings = mediaPipeSettings
         let barcodeCallback = onBarcodes
         lock.unlock()
 
@@ -247,16 +272,30 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         if runHand {
             handQueue.async { [self] in
                 let began = CACurrentMediaTime()
-                let record = detectHandRecord(box.buffer, viewAspect: aspect)
-                let sample = record?.sample(timeSec: time, pose: pose, viewAspect: aspect, minConfidence: minConfidence)
+                // MediaPipe's 3D points when it runs (§4); Vision's 2D ones otherwise.
+                let usesMediaPipe = wantsMediaPipe && mediaPipe.prepare(mpSettings)
+                var visionRecord: VisionHandRecord?
+                var mpRecord: MediaPipeHandRecord?
+                let sample: HandPoseSample?
+                let used: HandTrackerStatus
+                if usesMediaPipe {
+                    used = mediaPipe.status
+                    mpRecord = mediaPipe.detect(box.buffer, timeSec: time, viewAspect: aspect)
+                    sample = mpRecord?.sample(timeSec: time, pose: pose)
+                } else {
+                    used = HandTrackerStatus(engine: .vision, problem: wantsMediaPipe ? mediaPipe.status.problem : nil)
+                    visionRecord = detectHandRecord(box.buffer, viewAspect: aspect)
+                    sample = visionRecord?.sample(timeSec: time, pose: pose, viewAspect: aspect, minConfidence: minConfidence)
+                }
                 lock.lock()
                 handBusy = false
                 handCost.sumSec += CACurrentMediaTime() - began
                 handCost.count += 1
+                handStatus = used
                 let isWanted = mode == .play
                 lock.unlock()
                 guard isWanted else { return }
-                recordCallback?(RecordingFrame(t: time, pose: pose, vis: record, track: track), camera)
+                recordCallback?(RecordingFrame(t: time, pose: pose, vis: visionRecord, track: track, mp: mpRecord), camera)
                 handCallback?(sample, time)
             }
         }

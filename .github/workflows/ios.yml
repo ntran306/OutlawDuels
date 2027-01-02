@@ -36,13 +36,50 @@ jobs:
           grep -q 'rec_1_smoke.jsonl' build/smoke/out.txt
           ! grep -q 'unreadable' build/smoke/out.txt
 
-  # Unsigned .ipa for Sideloadly (§2.1). No package cache yet: there is no remote
-  # package to cache until MediaPipe arrives in step 0f.
+  # The 3D models and hand outlines, built from the scripts in tools/blender with Blender's
+  # current 4.5 LTS release, packed as ARKit .usdz and checked (docs/AIM_AND_VISUALS.md §7.1).
+  # Nothing is committed: the .ipa job takes them from this job's artifact.
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Blender
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 > /dev/null
+          BLENDER=$(bash tools/blender/install_blender.sh)
+          echo "BLENDER=$BLENDER" >> "$GITHUB_ENV"
+          "$BLENDER" --version | head -n 1
+      - name: Build the models
+        run: |
+          set -o pipefail
+          "$BLENDER" -b --factory-startup --python-exit-code 1 -P tools/blender/models.py -- build/models 2>&1 | tail -n 80
+          ls -l build/models
+      - name: Pack and check for ARKit
+        run: |
+          python3 -m pip install --quiet usd-core==26.11
+          python3 tools/blender/package_models.py build/models
+      - name: Show the shapes
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 tools/blender/ascii_preview.py build/models/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OutlawDuels-models
+          path: |
+            build/models/*.usdz
+            build/models/hand_*.png
+          retention-days: 7
+          if-no-files-found: error
+
+  # Unsigned .ipa for Sideloadly (§2.1). MediaPipe (step 0f) comes as prebuilt frameworks
+  # through the small package in Vendor/MediaPipeTasks; Xcode downloads them on each run.
   # Runs on the Intel macOS 26 image. GitHub's arm64 Mac runners (`macos-26`) are short of
   # capacity: since 2026-12-23 most jobs waited 15 minutes without getting one and were
   # failed with "not acquired by Runner". Same macOS and Xcode, slower but available.
   ios-ipa:
-    needs: core-tests
+    needs: [core-tests, models]
     runs-on: macos-26-intel
     # A normal run takes about 11 minutes; a stalled runner otherwise holds the job for 6 hours.
     timeout-minutes: 40
@@ -70,6 +107,18 @@ jobs:
         run: |
           python3 tools/qr.py "OD1|192.168.1.20|7777|4294967295" code.png
           swift tools/check_qr.swift code.png "OD1|192.168.1.20|7777|4294967295"
+      - uses: actions/cache@v4
+        with:
+          path: Vendor/MediaPipeTasks/Frameworks
+          key: mediapipe-${{ hashFiles('Vendor/MediaPipeTasks/frameworks.txt') }}
+      - name: MediaPipe frameworks
+        run: bash tools/fetch_mediapipe.sh
+      - name: MediaPipe hand model
+        run: bash tools/fetch_models.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: OutlawDuels-models
+          path: App/Resources/Models
       - name: Generate the Xcode project
         run: |
           brew install xcodegen
@@ -84,6 +133,7 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/OutlawDuels.xcarchive \
+            OD_COMMIT="${GITHUB_SHA::7}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             | tail -n 200
       - name: Package the .ipa
@@ -93,6 +143,9 @@ jobs:
           cd build/ipa
           zip -qry OutlawDuels.ipa Payload
           ls -lh OutlawDuels.ipa
+          # What the app carries beyond code (docs/AIM_AND_VISUALS.md §4, §7).
+          ls -l Payload/OutlawDuels.app | grep -E '\.(task|usdz|png)$' || true
+          ls Payload/OutlawDuels.app/Frameworks 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         with:
           name: OutlawDuels-ipa

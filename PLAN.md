@@ -22,7 +22,7 @@ Legend used throughout:
 | Topic | Decision |
 |---|---|
 | Dev machine | Windows 11 laptop. Builds run on a GitHub Actions macOS runner; the old Mac cannot build (§1A.1). |
-| Test devices | iPhones only. First test phone: iPhone 12 on iOS 26.6.1. |
+| Test devices | iPhones only. First test phone: iPhone 12 Pro on iOS 26.6.1 (corrected 2027-01-02). |
 | Engine | **Native Swift, decided 2026-11-13** (§1A.2): ARKit + RealityKit, Network.framework, Core Haptics, MediaPipe Tasks. The user wants to learn Swift. |
 | Order | Gun mode first, bow second. |
 | Shared coordinate frame | Every client scans a marker on the host's screen (§6). |
@@ -52,7 +52,7 @@ Unity, C# or Netcode it is a leftover to fix.
 | Install path | **Decided 2026-11-13:** Sideloadly on the Windows laptop signs the `.ipa` with a free Apple ID and installs over USB | Already installed. Free signing expires after 7 days (re-sign weekly), and the free account limits active apps and capabilities (U: 3 apps). The phone needs Developer Mode on. No debugger: debug from logs. |
 | Release path | Apple Developer Program (US$99/year) when the user wants to release | Replaces the 7-day expiry with TestFlight. Not needed for development. |
 | Spare Mac | Not a build machine | Revisit only if a Mac that runs macOS Sequoia 15.6 or newer (U) becomes available |
-| Test phone | iPhone 12 (A14, no LiDAR), iOS 26.6.1 | |
+| Test phone | iPhone 12 Pro (`iPhone13,3`, A14, LiDAR), iOS 26.6.1 | Confirmed by the user 2027-01-02; written as iPhone 12 until then. What LiDAR adds: `docs/DEPTH.md`. The oldest supported phone is still without it |
 | Minimum device | iPhone 12, iOS 17.0 | (T) replaces "iPhone 11" in §2 |
 | Windows laptop | Editing, planning, and `swift test` on the pure-Swift `Core` package (§3, §13.2) | (U) the Swift Windows toolchain builds it; see §16 |
 
@@ -196,6 +196,8 @@ finger gun detection from recordings (Phase 1, §7); shot resolution and effects
 networking and frame alignment (Phase 3b).
 
 Written: **Feel, effects and latency** — `docs/FEEL.md` (2026-12-23): sound variants and sources, the revolver cylinder HUD, streaks, live hints, and a shot latency budget (about 50–90 ms from thumb drop to flash and sound (U)) reached with 60 Hz hand tracking while the gun is up.
+
+Written: **Pointing aim, trigger, zoom and 3D models** — `docs/AIM_AND_VISUALS.md` (2026-12-31, after the user's first device run): the shot ray from the finger's own axis (MediaPipe 3D hand points placed by a closed-form fit) with the crosshair at the ray's landing point, 3D trigger measures and per-player calibration, the muzzle flash at the fingertip, digital camera zoom, Blender-made hand, dummy and targets with baked fall clips. Not built.
 
 Written: **GUI, theme, animations and audio** — `docs/GUI.md` (2026-11-16, "High Noon"
 direction chosen by the user; built before the remaining Phase 0 steps). Its audio list
@@ -758,7 +760,7 @@ It is the only place FletchFlow logic is ported to, and it is fully testable on 
 ## 4. Feasibility tests (throwaway, before any milestone work beyond M0)
 
 Each is one SwiftUI screen under `App/Spikes/`, installed on the iPhones through the §2.1
-pipeline. F1 and F3 need two iPhones; the user has one (iPhone 12), so a second phone must
+pipeline. F1 and F3 need two iPhones; the user has one (iPhone 12 Pro), so a second phone must
 be borrowed for those two tests (U: whose). F1 is run once for each of the three alignment
 methods of §1B.4 and the best is kept. F2 runs in Phase 1, F1 and F3 in Phase 3b, F4 in
 Phase 6 (§17).
@@ -1522,7 +1524,8 @@ shared one. Pause is only a menu here; the match goes on.
 | Clock on Windows | `SystemTime` uses `SuspendingClock` there: `systemUptime` moves in steps of about 16 ms |
 
 Known limits: 2 players; marker
-offsets are measured for the iPhone 12 only and by drawing, not on the device (U); a call or
+offsets are taken from drawings of the iPhone 12, not measured on a device (U), and the test phone
+is a 12 Pro with the same screen and body but another camera block: measure them there; a call or
 leaving the app on the host's phone ends the match.
 
 **Acceptance** (the first three are met, 2026-12-24)
@@ -1530,7 +1533,7 @@ leaving the app on the host's phone ends the match.
 - `Core`: every row of the two tables above has a test; the solver, fed 60 Hz samples with 0.3 degrees and 3 mm of noise, is within 0.5 degrees and 1 cm; with the noise doubled past the limits it does not accept.
 - Real sockets on 127.0.0.1, on Windows, Linux and macOS: 2 clients play a duel to 5; a refused join gets its reason; a stranger's datagram is dropped; killing one client's sockets mid-duel is followed by a rejoin with its score in <= 3 s.
 - `odhost` and a headless client in separate processes finish a duel on the laptop.
-- On the iPhone 12 (user): `docs/DEVICE_TEST.md` §9, one phone against `odhost`; §10, two phones.
+- On the iPhone 12 Pro (user): `docs/DEVICE_TEST.md` §9, one phone against `odhost`; §10, two phones.
 
 ### 10.8 Joining without trouble: names, permission, bad networks (2026-12-24)
 
@@ -1999,7 +2002,12 @@ and player detection) was built before the recorder.
 | 20 m pose check (§10.4) | Built 2026-12-29: the host drops a `DevicePoseMsg` more than `NetConfig.poseMaxRadiusM` (20 m, T) from the shared frame's origin and counts it as `HostDrop.poseOutOfRoom`; that phone stays unsynced, unhittable, and after `poseSilentSec` in a round is dropped to reconnect and scan again. Test in `MatchHostTests` |
 | GUI pass 2, first part (§1B.9) | Built 2026-12-29: `cameraDenied` (asked with `AVCaptureDevice.requestAccess` before the camera starts; refused now or earlier shows the screen, never a black picture; Back to the briefing, or to the menu from Join or a lobby) and the `safety` card once per Practice Range or bot duel match, between the dusk and the count or standoff (Again skips it). Not yet: the card between phones, the Terms of Use screen (draft wording, no legal review). Not run on a device |
 | Rest of Phase 3b | F1 and F3 measurements, printed marker |
+| Depth sensor (`docs/DEPTH.md`) | Planned 2027-01-02, not built: L0 measure, L1 room mesh (real walls, objects behind furniture), L2 wall check with measured distance, L3 hand distance. After the test of build `8d2d9dc` |
 | 0f, 0g | Not started |
+| First device run (2026-12-30, the user) | Look and sounds liked. Thumb drop late or missed at times; no visible flash at the finger; the crosshair should follow where the finger points. Wall check with a second person not tried. Plan for all of it: `docs/AIM_AND_VISUALS.md` |
+| Aim and visuals, steps A–G of `docs/AIM_AND_VISUALS.md` (2026-12-31) | Built on stacked branches `aim-step-a` ... `aim-step-f` (the last holds all): flash at the fingertip with a tracer, deep pull and thumb-miss logging; MediaPipe Hand Landmarker (0f) as the default tracker with Vision as fallback, trigger calibration; the finger ray with the crosshair where it lands; camera zoom in Settings; Blender-made outlaw cut-out, dummy and hand outlines built by a CI job; targets fall when shot. AIM CHECK (step D) too. Not run on a device (`docs/DEVICE_TEST.md` §12–§16) |
+| Dropouts and missed drops (2027-01-01) | After the user's first MediaPipe run (fingertip dropping out, some thumb drops not firing), on `aim-step-f`: MediaPipe presence 0.4 and tracking 0.3, the crosshair held 250 ms through a dropout, dropout logging and a `drop` count in the readout; trigger pull grace (1 frame), flick fire and one-frame fire at 20 Hz and below (`docs/AIM_AND_VISUALS.md` §3.2 #6, §4.4). Not run on a device (`docs/DEVICE_TEST.md` §17) |
+| MediaPipe start fix and Vision thresholds (2027-01-01) | The user's recording `drops_right` was all Apple Vision: `MPImage` takes only 32BGRA and ARKit gives YCbCr, so frames now go through Core Image (960 px). That was not why it never started, which is still unknown: `HandEngineLadder` steps from GPU to CPU to Vision, and the readout and recordings carry the error text. A pause no longer resets the trigger to the wrong thresholds. Vision results use pull 0.45 / reset 0.65 (replay: 18 of 18 drops, against 14 with the old rules; 0.36 / 0.55 until 2027-01-02); calibrations apply only to the tracker they were made on (§3.2 #7, §4.5). Not run on a device |
 
 Order from here (each step only after the one before it):
 
@@ -2008,7 +2016,7 @@ Order from here (each step only after the one before it):
 | 1 | Device test of the current build: signing with the separate Apple ID (§19.2), launch, GUI pass 1, camera, F2-style rates with Vision (hand results >= 25 Hz, render >= 55 fps, no `thermalState` of serious in 10 min), the `video_format` log line | Four builds are stacked untested; signing or heat can block everything after |
 | 2 | Step 0e, the recorder, on the Vision tracker, including camera intrinsics per recording | Thresholds are then tuned on the laptop in seconds instead of one build per try |
 | 3 | Step 0g recordings; re-derive the 2D thresholds (§7.6); measure the Phase 1 detection criteria on Vision | Decides whether MediaPipe is needed at all |
-| 4 | Step 0f (MediaPipe) only if Vision fails those criteria | It is the only third-party dependency and its Swift package is unverified |
+| 4 | Step 0f (MediaPipe): **no longer conditional** (2026-12-31), because the finger ray of `docs/AIM_AND_VISUALS.md` §2 needs 3D hand points that Vision does not give. Its build order (§11 there) replaces steps 2–5 here once the user agrees | It is the only third-party dependency and its Swift package is unverified on the Intel runner |
 | 5 | Room-space aim filter (§1B.2), `ShotResolver` and effects (§1B.3), then Phase 2 | As planned |
 
 Carried into those steps: body detection must run only when another player is expected on

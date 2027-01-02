@@ -1,3 +1,4 @@
+import ARKit
 import AVFoundation
 import Core
 import CoreSockets
@@ -26,6 +27,8 @@ final class AppModel: ObservableObject {
     let duel: DuelMode
     /// Tries the wall check with one phone (PLAN.md §8.1).
     let coverTest: CoverTest
+    /// AIM CHECK of docs/AIM_AND_VISUALS.md §2.7.
+    let aimCheck: AimCheckRun
 
     // What is on screen.
     @Published private(set) var screen: Screen = .launch
@@ -82,6 +85,13 @@ final class AppModel: ObservableObject {
             gun.wantsDetails = debugOverlay
         }
     }
+    /// Digital camera zoom (docs/AIM_AND_VISUALS.md §6), one of `ViewportZoom.steps`.
+    @Published var cameraZoom: Float {
+        didSet {
+            UserDefaults.standard.set(Double(cameraZoom), forKey: Self.zoomKey)
+            gun.zoom = cameraZoom
+        }
+    }
     /// The Practice Range's "3-2-1 count" toggle; it is the whole vote there (GUI.md §7.1).
     @Published var practiceCount: Bool {
         didSet {
@@ -94,6 +104,7 @@ final class AppModel: ObservableObject {
     var game: GameKind { flow.game }
 
     private static let debugKey = "debugOverlay"
+    private static let zoomKey = "cameraZoom"
     private static let practiceCountKey = "practiceCount"
     private static let nameKey = "playerName"
 
@@ -123,10 +134,13 @@ final class AppModel: ObservableObject {
         duel = DuelMode(
             holder: arHolder, audio: audioPlayer, gun: gun, vitals: vitals, tuning: { devClient.tuning })
         coverTest = CoverTest(holder: arHolder, gun: gun, tuning: { devClient.tuning })
+        aimCheck = AimCheckRun(holder: arHolder, gun: gun)
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
+        cameraZoom = ViewportZoom.step(nearest: Float(defaults.object(forKey: Self.zoomKey) as? Double ?? 1))
         practiceCount = useCount
         playerName = PlayerName.clean(defaults.string(forKey: Self.nameKey) ?? "")
         gun.wantsDetails = debugOverlay
+        gun.zoom = cameraZoom
         _ = flow.handle(.setUseCount(useCount))
 
         var fonts: [String: Double] = [:]
@@ -138,12 +152,34 @@ final class AppModel: ObservableObject {
         range.onRoundOver = { [weak self] in self?.send(.roundEnded) }
         gun.onShotFired = { [weak self] aim, ray, aimedAt in
             guard let self else { return }
+            // AIM CHECK takes the shots while it runs (docs/AIM_AND_VISUALS.md §2.7).
+            if self.aimCheck.isRunning {
+                self.aimCheck.shot(ray: ray, aim: aim)
+                return
+            }
             switch self.game {
             case .practiceRange:
                 self.range.handleShot(aim: aim, ray: ray)
                 self.coverTest.pulled(aimedAtSec: aimedAt)
             case .botDuel, .friendDuel: self.duel.handleShot(aim: aim, ray: ray, aimedAtSec: aimedAt)
             }
+        }
+        // docs/AIM_AND_VISUALS.md §2.4: what the finger ray's crosshair can land on.
+        gun.aimTargets = { [weak self] in
+            guard let self, self.game == .practiceRange else { return (discs: [], spheres: []) }
+            return (discs: self.range.liveDiscs, spheres: [])
+        }
+        gun.surfaceCast = { [weak self] ray in
+            guard let view = self?.arHolder.view else { return nil }
+            let query = ARRaycastQuery(
+                origin: CoreBridging.simd(ray.origin), direction: CoreBridging.simd(ray.direction),
+                allowing: .estimatedPlane, alignment: .any)
+            guard let hit = view.session.raycast(query).first else { return nil }
+            let m = hit.worldTransform
+            let point = Vec3(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+            return SurfaceHit(
+                point: point, normal: Vec3(m.columns.1.x, m.columns.1.y, m.columns.1.z),
+                rangeM: (point - ray.origin).length)
         }
         duel.currentScreen = { [weak self] in
             guard let self, !self.inTransition else { return nil }
