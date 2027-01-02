@@ -119,6 +119,12 @@ public struct PortraitCamera: Sendable, Equatable {
         return ViewportMapping.aspectFill(upright, imageAspect: uprightAspect, viewAspect: viewAspect)
     }
 
+    /// Where a viewport point lies in the landscape sensor picture (0...1, origin top-left).
+    public func sensorPoint(viewport p: Vec2) -> Vec2 {
+        let upright = Self.inverseAspectFill(p, imageAspect: uprightAspect, viewAspect: viewAspect)
+        return Vec2(1 - upright.y, 1 - upright.x)
+    }
+
     /// Inverse of `ViewportMapping.aspectFill`.
     public static func inverseAspectFill(_ p: Vec2, imageAspect: Float, viewAspect: Float) -> Vec2 {
         guard imageAspect > 0, viewAspect > 0 else { return p }

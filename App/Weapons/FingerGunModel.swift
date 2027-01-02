@@ -44,6 +44,8 @@ final class FingerGunModel: ObservableObject {
     /// The debug readout is on.
     var wantsDetails = false
     private(set) var isHandVisible = false
+    /// The newest hand result, for the depth test.
+    private(set) var lastSample: HandPoseSample?
     @Published private(set) var gunState: GunState = .none
     @Published private(set) var rounds: Int
     /// Where the last shot was aimed (lookback point) and its running number; drives the effects.
@@ -431,6 +433,7 @@ final class FingerGunModel: ObservableObject {
             Log.event("hand_gap", ["ms": gap * 1000, "cocked": gunState == .cocked ? 1 : 0])
         }
         isHandVisible = sample != nil
+        if let sample { lastSample = sample }
         updateReadings(at: time)
 
         let snapshot = trigger.update(sample, nowSec: time, aim: filtered)

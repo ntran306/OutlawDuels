@@ -58,6 +58,8 @@ private func degrees(_ a: Vec3, _ b: Vec3) -> Double {
         let tip = Vec3(0.06, -0.08, -0.32)
         let s = try #require(FingerRay.solve(hand(tip: tip, direction: Vec3(0, 0, -1)), camera: portrait))
         #expect(degrees(s.directionCamera, Vec3(0, 0, -1)) < 0.3)
+        // Knuckles 9 to 11 cm and the wrist 17 cm behind the tip, towards the lens.
+        #expect(abs(s.palmDepthM - (0.32 - (0.170 + 0.090 + 0.094 + 0.100 + 0.108) / 5)) < 0.005)
         #expect((s.tipCamera - tip).length < 0.002)
         #expect(abs(s.depthM - 0.32) < 0.002)
         #expect(s.rmsPx < 0.5)

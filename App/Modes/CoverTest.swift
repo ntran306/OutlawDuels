@@ -15,6 +15,9 @@ final class CoverTest: NSObject, ObservableObject {
     @Published private(set) var pulls = 0
     @Published private(set) var seen = 0
 
+    /// Called when it starts: the depth test must not run beside it.
+    var onStart: (@MainActor () -> Void)?
+
     private let holder: ARViewHolder
     private let gun: FingerGunModel
     private let tuning: @MainActor () -> Tuning
@@ -35,6 +38,7 @@ final class CoverTest: NSObject, ObservableObject {
     func next() {
         let index = distance.flatMap { Self.distances.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
         guard index < Self.distances.count else { return stop() }
+        if distance == nil { onStart?() }
         distance = Self.distances[index]
         pulls = 0
         seen = 0
@@ -47,6 +51,7 @@ final class CoverTest: NSObject, ObservableObject {
     }
 
     func stop() {
+        guard distance != nil else { return }
         link?.invalidate()
         link = nil
         distance = nil

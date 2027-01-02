@@ -336,6 +336,23 @@ After the first MediaPipe run (fingertip dropping out, some thumb drops not firi
       If there are false shots, set `gunFlickFire` to false in `tools/tuning.json` and say so.
 - [ ] If the crosshair now feels sticky or slow, try `aimCoastMs` 0 and compare: ______.
 
+## 18. Depth sensor (added 2027-01-02, `docs/DEPTH.md` L0; iPhone 12 Pro only)
+
+Practice Range, debug readout on, DEPTH TEST (bottom left). A cross marks the spot it measures.
+
+- [ ] It says `depth ___x___  ___ Hz  ___ ms`: ______. (`THIS PHONE HAS NO LIDAR` would be wrong.)
+- [ ] Stand with a tape measure in front of a plain wall, hand out of the picture, cross on the
+      wall. Hold each distance 3 s, in this order, and write down what `middle` says:
+      0.3 m ____  0.5 m ____  1 m ____  2 m ____  3 m ____  4 m ____  5 m ____
+- [ ] The same with a person instead of the wall at 2 m ____ and 4 m ____.
+- [ ] Finger gun up about 0.35 m from the phone: `palm` ______ m, ______/5, `by size` ______ m
+      (only with MP). A tape measure from the phone to the palm says ______ m.
+- [ ] Move the hand to the left edge of the screen, then the right edge: still 5/5? ______
+- [ ] Tap once more (DEPTH + PEOPLE): still readings, or NOT TOGETHER WITH PEOPLE DETECTION? ______
+      Leave it on for 2 min with the gun up: lowest fps ______, heat ______.
+- [ ] Tap again: it says `saved depth_....jsonl`. Send that file (Files app, On My iPhone,
+      OutlawDuels, telemetry).
+
 ## Results
 
 Paste numbers and notes here, or in the chat.

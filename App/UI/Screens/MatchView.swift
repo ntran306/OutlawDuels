@@ -127,6 +127,9 @@ struct MatchView: View {
             if isDuel { TurnHint(duel: duel) }
         }
         .overlay {
+            if !isDuel, model.debugOverlay { DepthTestMark(test: model.depthTest) }
+        }
+        .overlay {
             AimCheckCard(run: model.aimCheck)
         }
         .overlay {
@@ -151,6 +154,7 @@ struct MatchView: View {
                     if !isDuel {
                         recorderControls
                         CoverTestControls(test: model.coverTest)
+                        DepthTestControls(test: model.depthTest)
                         Button("HIT ME") { vitals.takeGunHit() }
                             .buttonStyle(ThemeButtonStyle(kind: .secondary))
                             .frame(width: 120)

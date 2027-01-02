@@ -27,6 +27,7 @@ final class AppModel: ObservableObject {
     let duel: DuelMode
     /// Tries the wall check with one phone (PLAN.md §8.1).
     let coverTest: CoverTest
+    let depthTest: DepthTest
     /// AIM CHECK of docs/AIM_AND_VISUALS.md §2.7.
     let aimCheck: AimCheckRun
 
@@ -134,6 +135,7 @@ final class AppModel: ObservableObject {
         duel = DuelMode(
             holder: arHolder, audio: audioPlayer, gun: gun, vitals: vitals, tuning: { devClient.tuning })
         coverTest = CoverTest(holder: arHolder, gun: gun, tuning: { devClient.tuning })
+        depthTest = DepthTest(holder: arHolder, gun: gun, fps: fps)
         aimCheck = AimCheckRun(holder: arHolder, gun: gun)
         debugOverlay = defaults.object(forKey: Self.debugKey) as? Bool ?? true
         cameraZoom = ViewportZoom.step(nearest: Float(defaults.object(forKey: Self.zoomKey) as? Double ?? 1))
@@ -149,6 +151,8 @@ final class AppModel: ObservableObject {
         }
         Log.event("fonts_loaded", fonts)
 
+        depthTest.onStart = { [weak self] in self?.coverTest.stop() }
+        coverTest.onStart = { [weak self] in self?.depthTest.stop() }
         range.onRoundOver = { [weak self] in self?.send(.roundEnded) }
         gun.onShotFired = { [weak self] aim, ray, aimedAt in
             guard let self else { return }
@@ -331,6 +335,7 @@ final class AppModel: ObservableObject {
         case (_, .menu):
             range.endRound()
             coverTest.stop()
+            depthTest.stop()
         default: break
         }
     }

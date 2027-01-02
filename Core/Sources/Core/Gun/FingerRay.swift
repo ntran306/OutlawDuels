@@ -47,6 +47,8 @@ public struct FingerRaySolution: Sendable, Equatable {
     public var directionCamera: Vec3
     /// Fingertip distance from the lens, metres.
     public var depthM: Float
+    /// Mean distance of wrist and knuckles from the camera's plane, metres, by the hand's size.
+    public var palmDepthM: Float
     /// Root-mean-square reprojection error of the fitted points, pixels.
     public var rmsPx: Float
     /// 0...1 (§2.3): presence x straightness x fit.
@@ -118,8 +120,10 @@ public enum FingerRay {
         let straightness = max(0, min(1, (straight - 0.80) / 0.15))
         let fit = rmsPx > 0 ? min(1, config.maxRmsPx / rmsPx * 0.5) : 1
         let quality = max(0, min(1, sample.score)) * straightness * fit
+        let palmIndices = DepthProbe.palmIndices
+        let palmDepth = palmIndices.reduce(Float(0)) { $0 - (shape[$1] + t).z } / Float(palmIndices.count)
         return FingerRaySolution(
-            tipCamera: tip, directionCamera: direction, depthM: depth, rmsPx: rmsPx, quality: quality)
+            tipCamera: tip, directionCamera: direction, depthM: depth, palmDepthM: palmDepth, rmsPx: rmsPx, quality: quality)
     }
 
     /// Least-squares translation `t` with `(X + t).x = a (-(X + t).z)` and

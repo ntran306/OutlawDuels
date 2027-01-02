@@ -1,7 +1,7 @@
 # OutlawDuels — Using the LiDAR depth sensor
 
 Written 2027-01-02, when the user confirmed the test phone is an iPhone 12 **Pro** (`iPhone13,3`),
-not an iPhone 12. Sub-plan of `PLAN.md` §1A.10. **Nothing here is built.** Legend as in
+not an iPhone 12. Sub-plan of `PLAN.md` §1A.10. Built so far: L0. Legend as in
 `PLAN.md`: **(T)** tunable starting value, **(U)** unverified on a device.
 
 ## 1. Rule: better with it, complete without it
@@ -37,10 +37,26 @@ rate and heat next to MediaPipe.
 
 ### L0 Measure first (no change to the game)
 
-A DEPTH line in the debug readout and a `depth` log line every 5 s, while the switch
-`Tuning.depthProbe` (false) is on: map size, results per second, distance and confidence in the
-middle of the picture, distance at the palm (MediaPipe points 0, 5, 9, 13, 17), render fps,
-thermal state.
+**Built 2027-01-02** on branch `depth-probe`, not run on a device (U). DEPTH TEST in the Practice
+Range's debug controls (a button, not a `Tuning` key as first planned: no dev server needed):
+
+| From | To | On a tap |
+|---|---|---|
+| off | DEPTH ON | `.sceneDepth` on; a cross marks the middle of the picture |
+| DEPTH ON | DEPTH + PEOPLE | `.personSegmentationWithDepth` as well |
+| DEPTH + PEOPLE | off | both off; the readings are saved |
+| either | off | COVER TEST starts, or the player goes to the menu |
+
+- Shown 10 times a second: map size, maps per second, ms per reading, heat; the middle's distance
+  (median of 5 x 5 pixels), half its spread and its confidence; the palm's distance (MediaPipe
+  points 0, 5, 9, 13, 17, 3 x 3 pixels each at medium confidence or better, at least 3 points),
+  how many of the 5 agree within 0.15 m, and the distance worked out from the hand's size
+  (`FingerRaySolution.palmDepthM`, MediaPipe only).
+- Saved as `Documents/telemetry/depth_<unixMs>.jsonl`, one `DepthLine` a reading, at most
+  6000 (10 min); also a `depth` log line every 5 s.
+- "5 of 5" near the screen's left and right edge also shows that the depth map covers the same
+  picture as the 16:9 camera image (U): the map is expected to be 4:3.
+- Code: `Core/Sources/Core/Combat/DepthProbe.swift` (tests), `App/Modes/DepthTest.swift`.
 
 ### L1 Room mesh
 
