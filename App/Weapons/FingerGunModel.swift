@@ -29,10 +29,8 @@ final class GunLive: ObservableObject {
     /// Tracker results per second and what each cost, over the last second.
     @Published fileprivate(set) var rateHz = 0.0
     @Published fileprivate(set) var costMs = 0.0
-    /// The last hand result came from MediaPipe (3D), not Vision (2D).
-    @Published fileprivate(set) var isMediaPipe = false
-    /// MediaPipe was wanted but could not start (the log says why: `mp_start_failed`).
-    @Published fileprivate(set) var mediaPipeFailed = false
+    /// What gives the hand points, and what went wrong with MediaPipe if anything did.
+    @Published fileprivate(set) var tracker = HandTrackerStatus(engine: .vision)
     /// Hand dropouts (80 ms to 1 s without a hand) in the last 5 s (§4.4).
     @Published fileprivate(set) var dropouts = 0
 }
@@ -174,7 +172,8 @@ final class FingerGunModel: ObservableObject {
         isHandVisible = false
         gunState = .none
         sightings = []
-        trigger = GunTrigger(config: GunTriggerConfig(tuning: appliedTuning))
+        // With the tracker's own thresholds and the player's calibration, not the plain ones.
+        trigger = GunTrigger(config: triggerConfig(for: appliedTuning))
         filter.reset()
         roomAim.reset()
         coast.reset()
@@ -206,10 +205,8 @@ final class FingerGunModel: ObservableObject {
         guard time - rateWindowStart >= 1 else { return }
         live.rateHz = Double(rateCount) / (time - rateWindowStart)
         live.costMs = pipeline.takeHandCostMs() ?? 0
-        let mediaPipe = pipeline.handTrackerIsMediaPipe()
-        if live.isMediaPipe != mediaPipe { live.isMediaPipe = mediaPipe }
-        let failed = pipeline.mediaPipeFailed()
-        if live.mediaPipeFailed != failed { live.mediaPipeFailed = failed }
+        let tracker = pipeline.handTrackerStatus()
+        if live.tracker != tracker { live.tracker = tracker }
         rateWindowStart = time
         rateCount = 0
         guard time - lastPerfLog >= 5 else { return }
@@ -218,7 +215,7 @@ final class FingerGunModel: ObservableObject {
         if live.dropouts != dropouts { live.dropouts = dropouts }
         Log.event("perf", [
             "handHz": live.rateHz, "handMs": live.costMs, "wantedHz": handHz, "heat": Double(Self.heat.rawValue),
-            "mp": live.isMediaPipe ? 1 : 0, "gaps": Double(dropouts),
+            "mp": live.tracker.engine == .vision ? 0 : 1, "gaps": Double(dropouts),
         ])
     }
 

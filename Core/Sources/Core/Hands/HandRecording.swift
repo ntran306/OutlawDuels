@@ -40,9 +40,13 @@ public struct RecordingHeader: Codable, Sendable, Equatable {
     public var label: String?
     public var app: String?
     public var os: String?
+    /// `HandEngine` at the start of the recording, and why not a better one (since 2027-01-02).
+    public var hand: String?
+    public var handProblem: String?
 
     public init(
-        camera: CameraInfo, device: String, viewAspect: Double?, label: String?, app: String?, os: String?
+        camera: CameraInfo, device: String, viewAspect: Double?, label: String?, app: String?, os: String?,
+        tracker: HandTrackerStatus? = nil
     ) {
         v = 1
         intrinsics = [camera.fx, camera.fy, camera.cx, camera.cy]
@@ -52,6 +56,8 @@ public struct RecordingHeader: Codable, Sendable, Equatable {
         self.label = label
         self.app = app
         self.os = os
+        hand = tracker?.engine.rawValue
+        handProblem = tracker?.problem
     }
 
     public func jsonLine() -> String {

@@ -55,7 +55,7 @@ struct RootView: View {
         .statusBarHidden(true)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .preferredColorScheme(.dark)
-        .onAppear { Log.event("app_started") }
+        .onAppear { Log.message("app_started", BuildInfo.text) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.appWentToBackground() }
         }

@@ -91,10 +91,8 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
     private var mediaPipeSettings = MediaPipeHands.Settings()
     /// Used only on `handQueue`.
     private let mediaPipe = MediaPipeHands()
-    /// Which tracker gave the last hand result: true = MediaPipe. Read by the debug readout.
-    private var lastWasMediaPipe = false
-    /// MediaPipe was wanted but could not start, so Vision gave the last result.
-    private var lastMediaPipeFailed = false
+    /// What gave the last hand result. Read by the debug readout and the recorder.
+    private var handStatus = HandTrackerStatus(engine: .vision)
 
     // Each request is used only on its own serial queue.
     private let handRequest: VNDetectHumanHandPoseRequest = {
@@ -174,18 +172,10 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
         lock.unlock()
     }
 
-    /// True when the last hand result came from MediaPipe.
-    func handTrackerIsMediaPipe() -> Bool {
+    func handTrackerStatus() -> HandTrackerStatus {
         lock.lock()
         defer { lock.unlock() }
-        return lastWasMediaPipe
-    }
-
-    /// True when MediaPipe was wanted for the last hand result but could not start.
-    func mediaPipeFailed() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return lastMediaPipeFailed
+        return handStatus
     }
 
     func setHandMinConfidence(_ value: Float) {
@@ -287,10 +277,13 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
                 var visionRecord: VisionHandRecord?
                 var mpRecord: MediaPipeHandRecord?
                 let sample: HandPoseSample?
+                let used: HandTrackerStatus
                 if usesMediaPipe {
+                    used = mediaPipe.status
                     mpRecord = mediaPipe.detect(box.buffer, timeSec: time, viewAspect: aspect)
                     sample = mpRecord?.sample(timeSec: time, pose: pose)
                 } else {
+                    used = HandTrackerStatus(engine: .vision, problem: wantsMediaPipe ? mediaPipe.status.problem : nil)
                     visionRecord = detectHandRecord(box.buffer, viewAspect: aspect)
                     sample = visionRecord?.sample(timeSec: time, pose: pose, viewAspect: aspect, minConfidence: minConfidence)
                 }
@@ -298,8 +291,7 @@ final class VisionPipeline: NSObject, ARSessionDelegate, HandTracker, @unchecked
                 handBusy = false
                 handCost.sumSec += CACurrentMediaTime() - began
                 handCost.count += 1
-                lastWasMediaPipe = usesMediaPipe
-                lastMediaPipeFailed = wantsMediaPipe && !usesMediaPipe
+                handStatus = used
                 let isWanted = mode == .play
                 lock.unlock()
                 guard isWanted else { return }

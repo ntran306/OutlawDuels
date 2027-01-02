@@ -91,9 +91,10 @@ public struct Tuning: Codable, Sendable, Equatable {
     public var gunPullGraceFrames: Int = 1
     /// §3.2 #7: pull and reset when the hand points come from Apple Vision (2D), which
     /// measures a cocked thumb at about 1.1, not 0.68. From the user's recording 2027-01-01
-    /// (`drops_right`, 18 drops): the 0.30 / 0.42 pair caught 17, this pair 18.
-    public var gunVisionTriggerPull: Double = 0.36
-    public var gunVisionTriggerReset: Double = 0.55
+    /// (`drops_right`, 18 drops): the 0.30 / 0.42 pair caught 17, every pull from 0.33 to 0.70
+    /// all 18. The weakest drop reached 0.30, a cocked thumb stayed above 0.8.
+    public var gunVisionTriggerPull: Double = 0.45
+    public var gunVisionTriggerReset: Double = 0.65
     public var gunFlickFire: Bool = true
     public var gunSlowFrameMs: Double = 45
     /// Track the hand on every camera frame while the gun is up (docs/FEEL.md §2.2).

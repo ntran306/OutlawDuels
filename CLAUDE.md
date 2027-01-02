@@ -103,10 +103,14 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   §4.4; not run on a device (U)): MediaPipe presence 0.4 and tracking 0.3, `AimCoast` holds
   the crosshair 250 ms, `HandGapMeter` logs dropouts (`drop N` in the readout), trigger pull
   grace, flick fire and one-frame fire at 20 Hz and below (`ShotRule` in the `shot` log).
-- The user's recording `drops_right` (2027-01-01) was all Vision: MediaPipe never ran.
-  `MPImage` needs 32BGRA and ARKit gives YCbCr, so `MediaPipeHands` now converts with Core
-  Image (960 px) and falls back from GPU to CPU; readout `VN, MP failed`. Vision results use
-  `gunVisionTriggerPull` 0.36 / `gunVisionTriggerReset` 0.55 (replay 18 of 18 drops).
+- The user's recording `drops_right` (2027-01-01) was all Vision: MediaPipe never ran, and why
+  is still unknown (the error text was not kept). `MPImage` needs 32BGRA and ARKit gives YCbCr,
+  so `MediaPipeHands` now converts with Core Image (960 px); `HandEngineLadder` in `Core` steps
+  from GPU to CPU to Vision when MediaPipe cannot start or keeps failing. The readout, the log
+  and each recording's header carry the error text, the engine and the build's commit.
+  That phone reports `iPhone13,3`, an iPhone 12 Pro, which has LiDAR; to confirm with the user.
+  Vision results use
+  `gunVisionTriggerPull` 0.45 / `gunVisionTriggerReset` 0.65 (replay 18 of 18 drops).
   Not run on a device (U).
 - CI builds the `.ipa` on `macos-26-intel`, because GitHub's Apple-silicon Mac runners are
   scarce (jobs were cancelled after 15 min of waiting).

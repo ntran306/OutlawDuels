@@ -107,8 +107,8 @@ import Testing
 @Suite struct TrackerThresholdTests {
     @Test func visionUsesItsOwnPullAndReset() {
         let flat = GunTriggerConfig(tuning: Tuning(), flat: true)
-        #expect(abs(flat.triggerPull - 0.36) < 1e-6)
-        #expect(abs(flat.triggerReset - 0.55) < 1e-6)
+        #expect(abs(flat.triggerPull - 0.45) < 1e-6)
+        #expect(abs(flat.triggerReset - 0.65) < 1e-6)
         let deep = GunTriggerConfig(tuning: Tuning(), flat: false)
         #expect(abs(deep.triggerPull - 0.30) < 1e-6)
         #expect(abs(deep.triggerReset - 0.42) < 1e-6)

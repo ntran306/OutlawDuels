@@ -251,9 +251,8 @@ Each shot also goes to the log as `cover_pull`, so the numbers can be tuned afte
 Turn the debug readout on (three-finger tap). Its first line now starts with `MP` (MediaPipe,
 3D) or `VN` (Vision, 2D) and says `finger` or `sight` for the ray the crosshair follows.
 
-- [ ] The readout says `MP`. If it says `VN`, send the log: `mp_start_failed` with `reason`
-      0 means the model file is missing from the app, 1 means MediaPipe would not start (try
-      `handMpGpu` false in `tools/tuning.json`).
+- [ ] The readout says `MP`. `MP CPU` or `VN, MP failed` also work, but send the error text
+      shown under it (or a recording: it holds the same text).
 - [ ] With the readout on, the white hand dots sit on your real hand (MediaPipe's points are
       turned upright by the app; if the dots are rotated or mirrored, say which way).
 - [ ] `MP` cost: `hand __ Hz __ ms` with the gun up ______ Hz, ______ ms (target >= 30 Hz,
@@ -319,9 +318,14 @@ Turn the debug readout on (three-finger tap). Its first line now starts with `MP
 
 After the first MediaPipe run (fingertip dropping out, some thumb drops not firing).
 
-- [ ] The readout's first word is MP, not VN: ______. `VN, MP failed` means MediaPipe could
-      not start: send the log lines `mp_start_failed` and `mp_error`. (The 2027-01-01
-      recording was all VN; `docs/AIM_AND_VISUALS.md` §4.5 has the fix.)
+- [ ] The menu's bottom line ends with the commit of the build: ______ (compare with what
+      `tools/install.ps1` printed).
+- [ ] The readout's first word is MP, MP CPU or VN: ______. If a line starting with `MP:` is
+      under it, its text: ______.
+- [ ] Pause the Practice Range and go on: thumb drops fire as well as before the pause. (Until
+      2027-01-02 a pause put the trigger back to the wrong thresholds.) ______
+- [ ] Two recordings, sent together: 50 THUMB DROPS · RIGHT, and HOLD COCKED · NO DROPS while
+      aiming around. The second one is needed to tell false shots.
 - [ ] Hold the hand so the wrist stays in the picture (not low in the right corner): the
       first recording lost 10 % of frames mostly to an off-screen wrist.
 - [ ] Practice Range, 60 s of aiming and moving the hand around: `drop` in the readout

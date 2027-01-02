@@ -14,8 +14,8 @@ import MediaPipeTasksVision
 ///
 /// `MPImage` takes only 32BGRA pixel buffers, and ARKit's are YCbCr 4:2:0, so each frame is
 /// converted (and scaled to at most `maxLongSide`) on the GPU with Core Image first
-/// (docs/AIM_AND_VISUALS.md §4.5; the user's recording of 2027-01-01 showed Vision running
-/// because of this).
+/// (docs/AIM_AND_VISUALS.md §4.5). When it cannot start or keeps failing, `HandEngineLadder`
+/// steps down: GPU, CPU, then Apple Vision.
 /// Used only on `VisionPipeline`'s hand queue.
 final class MediaPipeHands {
     struct Settings: Equatable {
@@ -31,6 +31,8 @@ final class MediaPipeHands {
     private var settings: Settings?
     private var lastTimestampMs = -1
     private var errorCount = 0
+    private var ladder = HandEngineLadder(gpu: true)
+    private(set) var status = HandTrackerStatus(engine: .mediaPipeGPU)
     /// Long side of the picture MediaPipe gets (T). Its palm detector looks at 192 x 192 and the
     /// landmark model at a 224 x 224 crop of the hand, so more pixels only cost time.
     static let maxLongSide = 960
@@ -38,41 +40,45 @@ final class MediaPipeHands {
     private var pool: CVPixelBufferPool?
     private var poolWidth = 0
     private var poolHeight = 0
-    /// Set once starting failed for these settings; the pipeline then uses Vision.
-    private(set) var failed = false
 
-    /// Starts (or restarts) the landmarker when the settings change. False when it cannot run.
+    /// Starts (or restarts) the landmarker when the settings change or an engine gave up. False
+    /// when it cannot run: use Vision.
     func prepare(_ wanted: Settings) -> Bool {
-        if wanted == settings { return landmarker != nil }
-        settings = wanted
-        landmarker = nil
-        lastTimestampMs = -1
-        guard let path = Bundle.main.path(forResource: Self.modelName, ofType: "task") else {
-            failed = true
-            Log.event("mp_start_failed", ["reason": 0])
-            return false
+        if wanted != settings {
+            settings = wanted
+            landmarker = nil
+            ladder = HandEngineLadder(gpu: wanted.gpu)
+            status.problem = nil
         }
-        // GPU first when wanted; if that cannot start, the CPU (§4.5).
-        for gpu in wanted.gpu ? [true, false] : [false] {
-            var options = HandLandmarkerOptions()
-            options.baseOptions.modelAssetPath = path
-            options.baseOptions.delegate = gpu ? .gpu : .cpu
-            options.runningMode = .video
-            options.numHands = 1
-            options.minHandDetectionConfidence = wanted.minDetect
-            options.minHandPresenceConfidence = wanted.minPresence
-            options.minTrackingConfidence = wanted.minTracking
-            if landmarker == nil {
-                do {
-                    landmarker = try HandLandmarker(options: options)
-                    Log.event("mp_started", ["gpu": gpu ? 1 : 0])
-                } catch {
-                    Log.event("mp_start_failed", ["reason": 1, "gpu": gpu ? 1 : 0])
-                }
+        while landmarker == nil, ladder.engine != .vision {
+            let engine = ladder.engine
+            do {
+                landmarker = try start(wanted, gpu: engine == .mediaPipeGPU)
+                lastTimestampMs = -1
+                Log.message("mp_started", engine.rawValue)
+            } catch {
+                status.problem = error.localizedDescription
+                Log.message("mp_start_failed", "\(engine.rawValue): \(error.localizedDescription)")
+                ladder.startFailed()
             }
         }
-        failed = landmarker == nil
+        status.engine = ladder.engine
         return landmarker != nil
+    }
+
+    private func start(_ wanted: Settings, gpu: Bool) throws -> HandLandmarker {
+        guard let path = Bundle.main.path(forResource: Self.modelName, ofType: "task") else {
+            throw MediaPipeHandsError.modelMissing
+        }
+        var options = HandLandmarkerOptions()
+        options.baseOptions.modelAssetPath = path
+        options.baseOptions.delegate = gpu ? .gpu : .cpu
+        options.runningMode = .video
+        options.numHands = 1
+        options.minHandDetectionConfidence = wanted.minDetect
+        options.minHandPresenceConfidence = wanted.minPresence
+        options.minTrackingConfidence = wanted.minTracking
+        return try HandLandmarker(options: options)
     }
 
     /// The frame as 32BGRA, at most `maxLongSide` long; the buffer itself when it already is.
@@ -120,9 +126,18 @@ final class MediaPipeHands {
             // A failed call looks like a lost hand on screen; log it so the two can be told
             // apart (docs/AIM_AND_VISUALS.md §4.4): the first, then every 100th.
             errorCount += 1
-            if errorCount == 1 || errorCount % 100 == 0 { Log.event("mp_error", ["count": Double(errorCount)]) }
+            if errorCount == 1 || errorCount % 100 == 0 {
+                Log.message("mp_error", "\(errorCount): \(error.localizedDescription)")
+            }
+            status.problem = error.localizedDescription
+            if ladder.callFailed() {
+                // `prepare` starts the next engine for the next frame.
+                self.landmarker = nil
+                Log.message("mp_gave_up", "now \(ladder.engine.rawValue): \(error.localizedDescription)")
+            }
             return nil
         }
+        ladder.callWorked()
         guard let points = result.landmarks.first, points.count == HandLandmark.count,
               let world = result.worldLandmarks.first, world.count == HandLandmark.count
         else { return nil }
@@ -149,7 +164,16 @@ final class MediaPipeHands {
     }
 }
 
-enum MediaPipeHandsError: Error {
+enum MediaPipeHandsError: LocalizedError {
     /// The camera frame could not be turned into 32BGRA.
     case conversionFailed
+    /// tools/fetch_models.sh did not run before the build.
+    case modelMissing
+
+    var errorDescription: String? {
+        switch self {
+        case .conversionFailed: "camera frame not converted to BGRA"
+        case .modelMissing: "hand_landmarker.task is not in the app"
+        }
+    }
 }

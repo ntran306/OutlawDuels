@@ -133,6 +133,7 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/OutlawDuels.xcarchive \
+            OD_COMMIT="${GITHUB_SHA::7}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             | tail -n 200
       - name: Package the .ipa

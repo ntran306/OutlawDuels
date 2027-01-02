@@ -537,6 +537,7 @@ private struct GunReadout: View {
     var body: some View {
         Text(tracking)
         Text(measures)
+        if let problem = live.tracker.problem { Text("MP: \(problem)").lineLimit(2) }
     }
 
     private var tracking: String {
@@ -546,8 +547,13 @@ private struct GunReadout: View {
         case .fired: "fired"
         }
         return String(
-            format: "%@ %.0f Hz %.0f ms  drop %d  %@  %@  lat %.0f ms", live.isMediaPipe ? "MP" : (live.mediaPipeFailed ? "VN, MP failed" : "VN"), live.rateHz,
+            format: "%@ %.0f Hz %.0f ms  drop %d  %@  %@  lat %.0f ms", trackerName, live.rateHz,
             live.costMs, live.dropouts, name, live.frame.source == .finger ? "finger" : "sight", latencyMs)
+    }
+
+    private var trackerName: String {
+        let failed = live.tracker.engine == .vision && live.tracker.problem != nil
+        return live.tracker.engine.label + (failed ? ", MP failed" : "")
     }
 
     private var measures: String {

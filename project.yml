@@ -37,12 +37,15 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "0.0.1"
         CURRENT_PROJECT_VERSION: "1"
+        # The commit, set by CI (.github/workflows/ios.yml).
+        OD_COMMIT: local
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: OutlawDuels
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ODCommit: $(OD_COMMIT)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

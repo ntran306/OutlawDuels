@@ -61,6 +61,18 @@ private func recordingText(_ frames: [RecordingFrame], extraLines: [String] = []
         #expect(decoded == header)
         #expect(decoded.intrinsics == [1000, 1000, 640, 360])
     }
+
+    @Test func headerSaysWhichTrackerRanAndWhyNotABetterOne() throws {
+        let header = RecordingHeader(
+            camera: camera, device: "iPhone13,2", viewAspect: 0.46, label: nil, app: nil, os: nil,
+            tracker: HandTrackerStatus(engine: .vision, problem: "could not start"))
+        let decoded = try JSONDecoder().decode(RecordingHeader.self, from: Data(header.jsonLine().utf8))
+        #expect(decoded.hand == "vision")
+        #expect(decoded.handProblem == "could not start")
+        // A recording from before 2027-01-02 has neither.
+        let old = #"{"v":1,"intrinsics":[1,1,1,1],"imageSize":[2,2],"device":"x"}"#
+        #expect(try JSONDecoder().decode(RecordingHeader.self, from: Data(old.utf8)).hand == nil)
+    }
 }
 
 @Suite struct HandReplayReaderTests {

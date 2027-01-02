@@ -274,9 +274,10 @@ twice at each. Fit three values by least squares on the ten shots:
    21 s at 60 Hz, 18 thumb drops, right hand, all Apple Vision): Vision's 2D measure puts a
    cocked thumb at about 1.1 (median), not MediaPipe's 0.68, and its drops bottom out between
    0.00 and 0.30. Replayed through `GunTrigger`: the old rules fired 14 of 18, the rules of #6
-   17 of 18, and #6 with pull 0.36 / reset 0.55 all 18 (and earlier: the 8.7 s drop 150 ms
-   sooner). So results with 2D points use `gunVisionTriggerPull` 0.36 and
-   `gunVisionTriggerReset` 0.55 (T); MediaPipe keeps 0.30 / 0.42. A trigger calibration now
+   17 of 18. Any pull from 0.33 to 0.70 catches all 18; the weakest drops reached only 0.29 and
+   0.30 and a cocked thumb stayed above 0.8, so results with 2D points use
+   `gunVisionTriggerPull` 0.45 and `gunVisionTriggerReset` 0.65 (T, was 0.36 / 0.55 until
+   2027-01-02, too close to the weakest drop); MediaPipe keeps 0.30 / 0.42. A trigger calibration now
    records which kind of points it was made on (`flat`) and applies only to that kind.
    The recording has no aiming without drops, so false shots (T2) are still unmeasured.
 
@@ -323,14 +324,30 @@ The first MediaPipe run showed the fingertip dropping out at times. Three change
 ### 4.5 Why MediaPipe did not run (added 2027-01-01)
 
 The user's recording `drops_right` has `mp` null and Vision points in every frame: MediaPipe
-did not start, and the game ran on Vision. `MPImage(pixelBuffer:)` accepts only
+did not start (or that build did not use it), and the game ran on Vision. **Why is not known**:
+a format error would have left those frames empty, not filled by Vision, and the error text was
+not kept. Checked 2027-01-02: the built app holds the model and loads all five frameworks.
+
+A second fault was waiting behind that one. `MPImage(pixelBuffer:)` accepts only
 `kCVPixelFormatType_32BGRA` (or one-channel float) buffers and throws for anything else
 ([MPImage.swift](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/ios/vision/core/sources/MPImage.swift)),
 while ARKit's `capturedImage` is YCbCr 4:2:0, so every frame would have failed even after a
 start. Changes: each frame goes through Core Image into a pooled 32BGRA buffer, scaled to at
 most 960 px on the long side (T); the landmarker starts on the GPU and, if that throws, on the
-CPU; the readout says `VN, MP failed` when MediaPipe was wanted but could not start (the log
-line `mp_start_failed` has `reason` 0 = model missing, 1 = start threw, and `gpu`).
+CPU.
+
+Since 2027-01-02 there is always an engine that sees the hand (`HandEngineLadder` in `Core`):
+
+| From | To | Condition |
+|---|---|---|
+| MediaPipe on the GPU | MediaPipe on the CPU | starting threw, or strain >= 20 |
+| MediaPipe on the CPU | Apple Vision | starting threw, or strain >= 20 |
+
+Strain is +2 for a call that threw and -1 (not below 0) for one that worked: 10 failures in a
+row (170 ms at 60 Hz), or any lasting rate above 1 in 3. The readout names the engine (`MP`,
+`MP CPU`, `VN`, `VN, MP failed`) with MediaPipe's own error text under it; the log has it in
+`mp_start_failed`, `mp_error` and `mp_gave_up`. A recording's header says which build made it
+(`app`, with the commit), the engine (`hand`) and the error (`handProblem`).
 
 Also from the recording: 129 of 1230 hand results (10 %) were dropped for a required joint
 under 0.3 confidence, 89 of them the wrist, 65 of those with the wrist outside the picture

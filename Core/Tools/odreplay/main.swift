@@ -93,6 +93,11 @@ for file in files {
             + String(format: "%5d %4d %6.1f %5.1f %6.1f %6d %6d %5d",
                      s.lines, s.badLines, s.durationSec, s.rateHz, handPercent, s.shots, s.cocks, s.losts)
         print(row)
+        let vision = recording.frames.filter { $0.vis != nil }.count
+        let mediaPipe = recording.frames.filter { $0.mp != nil }.count
+        print("    app \(recording.header.app ?? "?"), tracker \(recording.header.hand ?? "not recorded")"
+            + ", frames: MediaPipe \(mediaPipe), Vision \(vision)"
+            + (recording.header.handProblem.map { ", problem: \($0)" } ?? ""))
         if showTimes, !s.shotTimesSec.isEmpty {
             print("    shots at " + s.shotTimesSec.map { String(format: "%.2f", $0) }.joined(separator: " "))
         }
