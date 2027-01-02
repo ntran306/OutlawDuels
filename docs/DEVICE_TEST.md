@@ -1,4 +1,4 @@
-# Device test checklist — iPhone 12
+# Device test checklist — iPhone 12 Pro
 
 Written 2026-12-23 for the first device run (`PLAN.md` §17 "Order from here", step 1).
 Every build since 0c is stacked untested, so go top to bottom: a failure early on (signing,

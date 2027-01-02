@@ -108,7 +108,9 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   so `MediaPipeHands` now converts with Core Image (960 px); `HandEngineLadder` in `Core` steps
   from GPU to CPU to Vision when MediaPipe cannot start or keeps failing. The readout, the log
   and each recording's header carry the error text, the engine and the build's commit.
-  That phone reports `iPhone13,3`, an iPhone 12 Pro, which has LiDAR; to confirm with the user.
+  The test phone is an iPhone 12 Pro with LiDAR (`iPhone13,3`, confirmed 2027-01-02; older
+  notes say iPhone 12). `docs/DEPTH.md` plans its use (L0–L3, nothing built); the game must
+  stay complete on phones without it.
   Vision results use
   `gunVisionTriggerPull` 0.45 / `gunVisionTriggerReset` 0.65 (replay 18 of 18 drops).
   Not run on a device (U).
@@ -145,7 +147,7 @@ multiplayer finger gun 1 v 1 (the main goal), then team play, killcam, bow, lead
   §5, §6, §10–§14 and §17 were rewritten for it. Logic lives in the pure-Swift package
   `Core/` (Foundation only, tested on Windows with `swift test`); only the `App/` target
   touches Apple frameworks.
-- Hardware: Windows 11 laptop (this repo at `D:\Projects\OutlawDuels`), one iPhone 12 on
+- Hardware: Windows 11 laptop (this repo at `D:\Projects\OutlawDuels`), one iPhone 12 Pro on
   iOS 26.6.1 for testing, and an old Mac that cannot build.
 - Nothing in the plan has been tested on a device. Items marked (U) are unverified.
 

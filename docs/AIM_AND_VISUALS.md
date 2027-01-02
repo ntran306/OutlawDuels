@@ -78,7 +78,10 @@ shared frame (`Core/Sources/Core/Net/Messages.swift`), and the host's check
 (`MatchHost.rayReaches`) already works from `shot.origin`. The origin moves from the camera
 to the fingertip, ~0.3 m.
 
-### 2.2 Why 3D hand points are needed, and how depth works on an iPhone 12 (no LiDAR)
+### 2.2 Why 3D hand points are needed, and how depth works without LiDAR
+
+The test phone is a 12 Pro with LiDAR (known since 2027-01-02, `docs/DEPTH.md` L3); this
+section is what every supported phone can do.
 
 The useful part of the finger's direction is how much it points **into** the room. Apple
 Vision gives 2D points only (the current `HandPoseSample.worldM` is the 2D picture with
@@ -437,8 +440,8 @@ Uses: the hand appears on the briefing (animated thumb drop loop), the trigger a
 calibration screens (silhouette to line your hand up with) and the hint cards. The dummy is
 the Practice Range target and the bot's body in the bot duel.
 
-Not possible on this phone: real furniture hiding the dummy (no LiDAR scene mesh; people
-occlusion stays off for speed).
+Real furniture does not hide the dummy yet. The test phone has LiDAR after all
+(2027-01-02), so its room mesh can do that: `docs/DEPTH.md` L1.
 
 ## 8. Targets falling when shot
 
